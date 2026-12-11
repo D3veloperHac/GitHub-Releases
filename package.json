@@ -1,0 +1,19 @@
+{
+  "name": "github-releases-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Announce new GitHub releases in configured Discord channels.",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "discord.js": "^14.19.3",
+    "dotenv": "^16.5.0"
+  }
+}
