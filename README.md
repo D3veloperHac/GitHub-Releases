@@ -1,4 +1,4 @@
-# GitHub-Releases
+# GitHub Releases
 
 A Discord bot that watches GitHub repositories and posts new releases as clean embeds in a channel you choose. Repository subscriptions and release checkpoints are stored in SQLite so normal polling and restarts do not repeat announcements.
 
