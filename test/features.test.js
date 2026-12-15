@@ -270,3 +270,26 @@ test("/announce latest skips pre-releases unless asked", async () => {
   await handle(fakeInteraction({ commandName: "announce", options: { repository: "o/r", prereleases: true } }));
   assert.deepEqual(calls, [{ includePrereleases: false }, { includePrereleases: true }]);
 });
+
+test("download buttons show a file-type icon and size, installers first and checksums last", () => {
+  const asset = (name, size) => ({ name, size, browser_download_url: `https://github.com/o/r/releases/download/v1/${name}` });
+  const message = createReleaseMessage("o/r", {
+    tag_name: "v1",
+    html_url: "https://github.com/o/r/releases/tag/v1",
+    assets: [
+      asset("checksums.txt", 300),
+      asset("notes.pdf", 2048),
+      asset("keykeep-0.7.3.1.apk", 12_884_901),
+      asset("keykeep-setup.exe", 40 * 1024 * 1024),
+      asset(`${"x".repeat(90)}.tar.gz`, 5),
+    ],
+  });
+  const buttons = message.components.flatMap((row) => row.components);
+  assert.deepEqual(buttons.map((button) => button.emoji?.name), ["🔗", "🤖", "🪟", "🗜️", "📄", "🔐"]);
+  assert.equal(buttons[1].label, "keykeep-0.7.3.1.apk · 12.3 MB");
+  assert.equal(buttons[2].label, "keykeep-setup.exe · 40 MB");
+  assert.equal(buttons[5].label, "checksums.txt · 300 B");
+  assert.ok(buttons[3].label.length <= 80);
+  assert.match(buttons[3].label, /…\.tar\.gz · 5 B$/);
+  assert.ok(buttons.every((button) => !button.label.includes("⬇")));
+});
