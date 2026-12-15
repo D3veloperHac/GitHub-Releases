@@ -50,6 +50,22 @@ async function main() {
     try {
       await rest.put(commandRoute, { body: commands.map((command) => command.toJSON()) });
       console.info(`Registered slash commands${config.discordGuildId ? " for the configured server" : ""}.`);
+      if (config.discordGuildId) {
+        // Remove any global copies so commands don't show up twice in this server.
+        await rest.put(Routes.applicationCommands(config.discordClientId), { body: [] });
+        console.info("Cleared global slash commands to avoid duplicates.");
+      } else {
+        // Remove server-only copies left over from running with DISCORD_GUILD_ID.
+        const guildIds = [...readyClient.guilds.cache.keys()];
+        for (const guildId of guildIds) {
+          try {
+            await rest.put(Routes.applicationGuildCommands(config.discordClientId, guildId), { body: [] });
+          } catch (error) {
+            console.error(`Couldn't clear server commands in ${guildId}: ${error.message}`);
+          }
+        }
+        console.info(`Cleared server-only slash commands in ${guildIds.length} server(s) to avoid duplicates.`);
+      }
     } catch (error) {
       console.error(`Couldn't register slash commands: ${error.message}`);
       await shutdown(1);

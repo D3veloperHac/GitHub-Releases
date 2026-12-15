@@ -1,3 +1,4 @@
+const { createReleaseEmbed } = require("./format");
 const {
   ChannelType,
   PermissionFlagsBits,
@@ -53,6 +54,22 @@ const commands = [
     .addSubcommand((subcommand) =>
       subcommand.setName("show").setDescription("Show the announcement channel"),
     ),
+  new SlashCommandBuilder()
+    .setName("announce")
+    .setDescription("Post a release announcement now")
+    .addStringOption((option) =>
+      option
+        .setName("repository")
+        .setDescription("GitHub repository in owner/name format")
+        .setRequired(true)
+        .setMaxLength(100),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("version")
+        .setDescription("Release tag (for example v1.2.0), or \"latest\" (default)")
+        .setMaxLength(100),
+    ),
 ];
 
 function normalizeRepository(input) {
@@ -100,9 +117,55 @@ async function ensureManager(interaction) {
   return true;
 }
 
+async function handleAnnounce(interaction, { store, github }) {
+  let repository;
+  try {
+    repository = normalizeRepository(interaction.options.getString("repository", true));
+  } catch (error) {
+    await interaction.reply({ content: error.message, ephemeral: true });
+    return;
+  }
+  const requested = interaction.options.getString("version")?.trim() || "latest";
+
+  const channelId = store.getChannel(interaction.guildId);
+  if (!channelId) {
+    await interaction.reply({
+      content: "No announcement channel is set. Use `/channel set` to choose one.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+  try {
+    const release = requested.toLowerCase() === "latest"
+      ? await github.getLatestRelease(repository)
+      : await github.getReleaseByTag(repository, requested);
+    if (!release) {
+      await interaction.editReply(`**${repository}** has no releases yet.`);
+      return;
+    }
+
+    const channel = await interaction.client.channels.fetch(channelId);
+    if (!channel?.isTextBased() || typeof channel.send !== "function") {
+      await interaction.editReply("The announcement channel is unavailable. Use `/channel set` to choose another.");
+      return;
+    }
+    await channel.send({
+      embeds: [createReleaseEmbed(repository, release)],
+      allowedMentions: { parse: [] },
+    });
+    await interaction.editReply(
+      `Announced **${repository} ${release.tag_name || "release"}** in <#${channelId}>.`,
+    );
+  } catch (error) {
+    await interaction.editReply(`Couldn't announce **${repository}**: ${error.message}`);
+  }
+}
+
 function createCommandHandler({ store, github }) {
   return async function handleCommand(interaction) {
-    if (!["repo", "channel"].includes(interaction.commandName)) {
+    if (!["repo", "channel", "announce"].includes(interaction.commandName)) {
       return;
     }
     if (!await ensureManager(interaction)) {
@@ -110,6 +173,12 @@ function createCommandHandler({ store, github }) {
     }
 
     const guildId = interaction.guildId;
+
+    if (interaction.commandName === "announce") {
+      await handleAnnounce(interaction, { store, github });
+      return;
+    }
+
     const subcommand = interaction.options.getSubcommand();
 
     if (interaction.commandName === "repo") {

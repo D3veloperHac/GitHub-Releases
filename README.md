@@ -39,6 +39,7 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/repo add repository:owner/name` | Begin monitoring a repository |
 | `/repo remove repository:owner/name` | Stop monitoring a repository |
 | `/repo list` | List this server's monitored repositories |
+| `/announce repository:owner/name [version:v1.2.0]` | Post a release to the announcement channel now (`version` is a tag or `latest`, the default) |
 
 Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
 

@@ -2,11 +2,7 @@ const API_ROOT = "https://api.github.com";
 const PAGE_SIZE = 100;
 
 function createGitHubClient(token) {
-  async function getReleasePage(repository, page, perPage = PAGE_SIZE) {
-    const url = new URL(`${API_ROOT}/repos/${repository}/releases`);
-    url.searchParams.set("per_page", String(perPage));
-    url.searchParams.set("page", String(page));
-
+  async function request(repository, url, { notFoundMessage } = {}) {
     const headers = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
@@ -22,7 +18,7 @@ function createGitHubClient(token) {
     });
     if (!response.ok) {
       if (response.status === 404) {
-        throw new Error(`Repository ${repository} was not found or is not accessible.`);
+        throw new Error(notFoundMessage ?? `Repository ${repository} was not found or is not accessible.`);
       }
       if (response.status === 403 || response.status === 429) {
         throw new Error(`GitHub API rate limit or permission error (${response.status}).`);
@@ -30,7 +26,14 @@ function createGitHubClient(token) {
       throw new Error(`GitHub API returned HTTP ${response.status} for ${repository}.`);
     }
 
-    const releases = await response.json();
+    return response.json();
+  }
+
+  async function getReleasePage(repository, page, perPage = PAGE_SIZE) {
+    const url = new URL(`${API_ROOT}/repos/${repository}/releases`);
+    url.searchParams.set("per_page", String(perPage));
+    url.searchParams.set("page", String(page));
+    const releases = await request(repository, url);
     if (!Array.isArray(releases)) {
       throw new Error(`GitHub returned an unexpected releases response for ${repository}.`);
     }
@@ -41,6 +44,13 @@ function createGitHubClient(token) {
     async getLatestRelease(repository) {
       const releases = await getReleasePage(repository, 1, 1);
       return releases[0] ?? null;
+    },
+
+    async getReleaseByTag(repository, tag) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`);
+      return request(repository, url, {
+        notFoundMessage: `No release tagged \`${tag}\` was found in ${repository} (or the repository isn't accessible).`,
+      });
     },
 
     async getNewReleases(repository, lastReleaseId) {
