@@ -16,8 +16,14 @@ async function main() {
   const store = createStore(db);
   const github = createGitHubClient(config.githubToken);
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-  const handleCommand = createCommandHandler({ store, github });
   let poller = null;
+  const handleCommand = createCommandHandler({
+    store,
+    github,
+    getPollerStatus: () => poller?.status() ?? null,
+    pollIntervalSeconds: config.pollIntervalSeconds,
+    hasGithubToken: Boolean(config.githubToken),
+  });
   let pollTimer = null;
   let shutdownStarted = false;
 
@@ -27,6 +33,12 @@ async function main() {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
 
   client.on(Events.InteractionCreate, (interaction) => {
+    if (interaction.isAutocomplete()) {
+      void handleCommand(interaction).catch((error) => {
+        console.error(`Autocomplete failed: ${error.message}`);
+      });
+      return;
+    }
     if (!interaction.isChatInputCommand()) {
       return;
     }

@@ -1,37 +1,91 @@
-const { createReleaseEmbed } = require("./format");
 const {
   ChannelType,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require("discord.js");
+const { createReleaseMessage } = require("./format");
+const { createBaseline, sendAnnouncement } = require("./poller");
+const { WATCH_TYPES } = require("./database");
+
+const WATCH_CHOICES = [
+  { name: "Releases", value: "releases" },
+  { name: "Tags", value: "tags" },
+  { name: "Commits", value: "commits" },
+];
+
+function addRepositoryOption(builder, { autocomplete = false } = {}) {
+  return builder.addStringOption((option) =>
+    option
+      .setName("repository")
+      .setDescription("GitHub repository in owner/name format")
+      .setRequired(true)
+      .setMaxLength(100)
+      .setAutocomplete(autocomplete),
+  );
+}
+
+function addSubscriptionSettingOptions(builder) {
+  return builder
+    .addStringOption((option) =>
+      option
+        .setName("watch")
+        .setDescription("What to announce (default: releases)")
+        .addChoices(...WATCH_CHOICES),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("branch")
+        .setDescription("Branch to watch when watching commits (default: the repository's default branch)")
+        .setMaxLength(100),
+    )
+    .addChannelOption((option) =>
+      option
+        .setName("channel")
+        .setDescription("Post this repository's announcements here instead of the server channel")
+        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+    )
+    .addRoleOption((option) =>
+      option
+        .setName("ping_role")
+        .setDescription("Role to ping with each announcement"),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName("prereleases")
+        .setDescription("Announce pre-releases such as betas (default: yes)"),
+    );
+}
 
 const commands = [
   new SlashCommandBuilder()
     .setName("repo")
     .setDescription("Manage repositories monitored for releases")
     .addSubcommand((subcommand) =>
-      subcommand
-        .setName("add")
-        .setDescription("Start monitoring a repository")
-        .addStringOption((option) =>
-          option
-            .setName("repository")
-            .setDescription("GitHub repository in owner/name format")
-            .setRequired(true)
-            .setMaxLength(100),
-        ),
+      addSubscriptionSettingOptions(
+        addRepositoryOption(subcommand.setName("add").setDescription("Start monitoring a repository")),
+      ),
     )
     .addSubcommand((subcommand) =>
-      subcommand
-        .setName("remove")
-        .setDescription("Stop monitoring a repository")
-        .addStringOption((option) =>
-          option
-            .setName("repository")
-            .setDescription("GitHub repository in owner/name format")
-            .setRequired(true)
-            .setMaxLength(100),
+      addRepositoryOption(
+        subcommand.setName("remove").setDescription("Stop monitoring a repository"),
+        { autocomplete: true },
+      ),
+    )
+    .addSubcommand((subcommand) =>
+      addSubscriptionSettingOptions(
+        addRepositoryOption(
+          subcommand.setName("settings").setDescription("Change or show a monitored repository's settings"),
+          { autocomplete: true },
         ),
+      ).addStringOption((option) =>
+        option
+          .setName("reset")
+          .setDescription("Clear a setting")
+          .addChoices(
+            { name: "Channel (use the server channel)", value: "channel" },
+            { name: "Ping role (no ping)", value: "ping_role" },
+          ),
+      ),
     )
     .addSubcommand((subcommand) =>
       subcommand.setName("list").setDescription("Show monitored repositories"),
@@ -54,22 +108,31 @@ const commands = [
     .addSubcommand((subcommand) =>
       subcommand.setName("show").setDescription("Show the announcement channel"),
     ),
-  new SlashCommandBuilder()
-    .setName("announce")
-    .setDescription("Post a release announcement now")
-    .addStringOption((option) =>
-      option
-        .setName("repository")
-        .setDescription("GitHub repository in owner/name format")
-        .setRequired(true)
-        .setMaxLength(100),
-    )
+  addRepositoryOption(
+    new SlashCommandBuilder()
+      .setName("announce")
+      .setDescription("Post a release announcement now"),
+    { autocomplete: true },
+  )
     .addStringOption((option) =>
       option
         .setName("version")
         .setDescription("Release tag (for example v1.2.0), or \"latest\" (default)")
         .setMaxLength(100),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName("prereleases")
+        .setDescription("Let \"latest\" pick a pre-release (default: no)"),
+    )
+    .addRoleOption((option) =>
+      option
+        .setName("ping_role")
+        .setDescription("Role to ping with this announcement"),
     ),
+  new SlashCommandBuilder()
+    .setName("status")
+    .setDescription("Show when repositories were last checked and any errors"),
 ];
 
 function normalizeRepository(input) {
@@ -80,26 +143,68 @@ function normalizeRepository(input) {
   return repository;
 }
 
-function formatRepositoryPages(repositories) {
-  if (repositories.length === 0) {
-    return ["No repositories are being monitored. Use `/repo add` to add one."];
+function normalizeBranch(input) {
+  const branch = input?.trim();
+  if (!branch) {
+    return null;
   }
+  if (/[\s~^:?*[\\]|\.\.|^\/|\/$/.test(branch)) {
+    throw new Error("That isn't a valid branch name.");
+  }
+  return branch;
+}
 
-  const count = repositories.length;
-  const header = `Monitoring ${count} ${count === 1 ? "repository" : "repositories"}:\n`;
+/** Splits lines into Discord-safe pages with a header on the first page. */
+function paginate(header, lines, emptyMessage) {
+  if (lines.length === 0) {
+    return [emptyMessage];
+  }
   const pages = [];
   let page = header;
-
-  for (const repository of repositories) {
-    const line = `• \`${repository}\`\n`;
-    if (page.length + line.length > 1800) {
+  for (const line of lines) {
+    if (page.length + line.length + 1 > 1800) {
       pages.push(page.trimEnd());
       page = "Continued:\n";
     }
-    page += line;
+    page += `${line}\n`;
   }
   pages.push(page.trimEnd());
   return pages;
+}
+
+function formatRepositoryPages(repositories) {
+  const count = repositories.length;
+  return paginate(
+    `Monitoring ${count} ${count === 1 ? "repository" : "repositories"}:\n`,
+    repositories.map((repository) => `• \`${repository}\``),
+    "No repositories are being monitored. Use `/repo add` to add one.",
+  );
+}
+
+function describeSubscription(subscription) {
+  const watch = subscription.watch ?? "releases";
+  const parts = [watch === "commits" ? `commits on ${subscription.branch ? `\`${subscription.branch}\`` : "default branch"}` : watch];
+  if (watch === "releases" && subscription.include_prereleases === false) {
+    parts.push("no pre-releases");
+  }
+  if (subscription.channel_id) {
+    parts.push(`<#${subscription.channel_id}>`);
+  }
+  if (subscription.ping_role_id) {
+    parts.push(`pings <@&${subscription.ping_role_id}>`);
+  }
+  return parts.join(" · ");
+}
+
+function relativeTime(milliseconds) {
+  return `<t:${Math.floor(milliseconds / 1000)}:R>`;
+}
+
+async function sendPages(interaction, pages) {
+  await interaction.reply({ content: pages[0], ephemeral: true, allowedMentions: { parse: [] } });
+  for (const page of pages.slice(1)) {
+    await interaction.followUp({ content: page, ephemeral: true, allowedMentions: { parse: [] } });
+  }
 }
 
 async function ensureManager(interaction) {
@@ -117,138 +222,263 @@ async function ensureManager(interaction) {
   return true;
 }
 
-async function handleAnnounce(interaction, { store, github }) {
-  let repository;
-  try {
-    repository = normalizeRepository(interaction.options.getString("repository", true));
-  } catch (error) {
-    await interaction.reply({ content: error.message, ephemeral: true });
-    return;
+/** Returns an error message if the bot can't post in the channel, otherwise null. */
+function checkChannelPermissions(channel, botUser) {
+  const permissions = channel.permissionsFor?.(botUser);
+  const required = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.EmbedLinks,
+  ];
+  if (!permissions?.has(required)) {
+    return `I need **View Channel**, **Send Messages**, and **Embed Links** permissions in <#${channel.id}>.`;
   }
-  const requested = interaction.options.getString("version")?.trim() || "latest";
-
-  const channelId = store.getChannel(interaction.guildId);
-  if (!channelId) {
-    await interaction.reply({
-      content: "No announcement channel is set. Use `/channel set` to choose one.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  await interaction.deferReply({ ephemeral: true });
-  try {
-    const release = requested.toLowerCase() === "latest"
-      ? await github.getLatestRelease(repository)
-      : await github.getReleaseByTag(repository, requested);
-    if (!release) {
-      await interaction.editReply(`**${repository}** has no releases yet.`);
-      return;
-    }
-
-    const channel = await interaction.client.channels.fetch(channelId);
-    if (!channel?.isTextBased() || typeof channel.send !== "function") {
-      await interaction.editReply("The announcement channel is unavailable. Use `/channel set` to choose another.");
-      return;
-    }
-    await channel.send({
-      embeds: [createReleaseEmbed(repository, release)],
-      allowedMentions: { parse: [] },
-    });
-    await interaction.editReply(
-      `Announced **${repository} ${release.tag_name || "release"}** in <#${channelId}>.`,
-    );
-  } catch (error) {
-    await interaction.editReply(`Couldn't announce **${repository}**: ${error.message}`);
-  }
+  return null;
 }
 
-function createCommandHandler({ store, github }) {
-  return async function handleCommand(interaction) {
-    if (!["repo", "channel", "announce"].includes(interaction.commandName)) {
-      return;
-    }
-    if (!await ensureManager(interaction)) {
-      return;
-    }
+/** Returns [roleId, warning]. Throws for roles that can't be used. */
+function checkPingRole(role, interaction) {
+  if (!role) {
+    return [null, null];
+  }
+  if (role.id === interaction.guildId) {
+    throw new Error("Pinging @everyone isn't supported. Pick a specific role.");
+  }
+  if (role.managed) {
+    throw new Error(`**${role.name}** is managed by an integration and can't be pinged. Pick another role.`);
+  }
+  const canMentionAll = interaction.appPermissions?.has(PermissionFlagsBits.MentionEveryone);
+  const warning = role.mentionable === false && !canMentionAll
+    ? `Note: **${role.name}** isn't mentionable, so members won't be notified. Turn on "Allow anyone to @mention this role" in its settings, or give me the **Mention @everyone, @here, and All Roles** permission.`
+    : null;
+  return [role.id, warning];
+}
 
+function createCommandHandler({ store, github, getPollerStatus = () => null, pollIntervalSeconds = 300, hasGithubToken = false }) {
+  async function handleAutocomplete(interaction) {
+    if (!interaction.inGuild()) {
+      await interaction.respond([]);
+      return;
+    }
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== "repository") {
+      await interaction.respond([]);
+      return;
+    }
+    const query = String(focused.value).toLowerCase();
+    const choices = store.listSubscriptions(interaction.guildId)
+      .map((subscription) => subscription.repository)
+      .filter((repository) => repository.toLowerCase().includes(query))
+      .slice(0, 25)
+      .map((repository) => ({ name: repository, value: repository }));
+    await interaction.respond(choices);
+  }
+
+  async function handleAdd(interaction, repository) {
     const guildId = interaction.guildId;
+    const watch = interaction.options.getString("watch") ?? "releases";
+    const branch = normalizeBranch(interaction.options.getString("branch"));
+    if (branch && watch !== "commits") {
+      throw new Error("`branch` only applies when `watch` is **Commits**.");
+    }
+    const channel = interaction.options.getChannel("channel");
+    if (channel) {
+      const problem = checkChannelPermissions(channel, interaction.client.user);
+      if (problem) {
+        throw new Error(problem);
+      }
+    }
+    const [pingRoleId, warning] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
+    const includePrereleases = interaction.options.getBoolean("prereleases") ?? true;
 
-    if (interaction.commandName === "announce") {
-      await handleAnnounce(interaction, { store, github });
+    if (store.getSubscription(guildId, repository)) {
+      await interaction.reply({
+        content: `**${repository}** is already being monitored. Use \`/repo settings\` to change it.`,
+        ephemeral: true,
+      });
       return;
     }
 
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      const baseline = await createBaseline(github, { repository, watch, branch });
+      store.addSubscription(guildId, repository, baseline.last_release_id, {
+        watch,
+        branch,
+        channelId: channel?.id ?? null,
+        pingRoleId,
+        includePrereleases,
+        checkpoint: baseline.checkpoint,
+      });
+      const subscription = store.getSubscription(guildId, repository);
+      const lines = [
+        `Now monitoring **${repository}** (${describeSubscription(subscription)}).`,
+        "Existing activity was recorded as the starting point; only new activity will be announced.",
+      ];
+      if (!channel && !store.getChannel(guildId)) {
+        lines.push("No announcement channel is set yet. Use `/channel set` to choose one.");
+      }
+      if (warning) {
+        lines.push(warning);
+      }
+      await interaction.editReply({ content: lines.join("\n"), allowedMentions: { parse: [] } });
+    } catch (error) {
+      await interaction.editReply(`Couldn't add **${repository}**: ${error.message}`);
+    }
+  }
+
+  async function handleSettings(interaction, repository) {
+    const guildId = interaction.guildId;
+    const subscription = store.getSubscription(guildId, repository);
+    if (!subscription) {
+      await interaction.reply({
+        content: `**${repository}** isn't being monitored. Use \`/repo add\` first.`,
+        ephemeral: true,
+      });
+      return;
+    }
+
+    const changes = {};
+    const notes = [];
+    const watch = interaction.options.getString("watch");
+    const branchInput = interaction.options.getString("branch");
+    const channel = interaction.options.getChannel("channel");
+    const role = interaction.options.getRole("ping_role");
+    const prereleases = interaction.options.getBoolean("prereleases");
+    const reset = interaction.options.getString("reset");
+
+    const newWatch = watch ?? subscription.watch;
+    let newBranch = subscription.branch;
+    if (branchInput !== null) {
+      newBranch = normalizeBranch(branchInput);
+    } else if (watch && watch !== "commits") {
+      newBranch = null;
+    }
+    if (branchInput !== null && newWatch !== "commits") {
+      throw new Error("`branch` only applies when `watch` is **Commits**.");
+    }
+    if (channel) {
+      const problem = checkChannelPermissions(channel, interaction.client.user);
+      if (problem) {
+        throw new Error(problem);
+      }
+      changes.channel_id = channel.id;
+    }
+    if (role) {
+      const [pingRoleId, warning] = checkPingRole(role, interaction);
+      changes.ping_role_id = pingRoleId;
+      if (warning) {
+        notes.push(warning);
+      }
+    }
+    if (reset === "channel") {
+      if (channel) {
+        throw new Error("Choose either `channel` or `reset: Channel`, not both.");
+      }
+      changes.channel_id = null;
+    }
+    if (reset === "ping_role") {
+      if (role) {
+        throw new Error("Choose either `ping_role` or `reset: Ping role`, not both.");
+      }
+      changes.ping_role_id = null;
+    }
+    if (prereleases !== null) {
+      changes.include_prereleases = prereleases;
+    }
+
+    const watchChanged = newWatch !== subscription.watch || newBranch !== subscription.branch;
+    if (Object.keys(changes).length === 0 && !watchChanged) {
+      await interaction.reply({
+        content: `**${repository}**: ${describeSubscription(subscription)}`,
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
+      return;
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      if (watchChanged) {
+        const baseline = await createBaseline(github, { repository, watch: newWatch, branch: newBranch });
+        Object.assign(changes, { watch: newWatch, branch: newBranch, ...baseline });
+        notes.push("The watch target changed, so the current state was recorded as the new starting point.");
+      }
+      store.updateSubscription(guildId, repository, changes);
+      const updated = store.getSubscription(guildId, repository);
+      await interaction.editReply({
+        content: [`Updated **${repository}**: ${describeSubscription(updated)}`, ...notes].join("\n"),
+        allowedMentions: { parse: [] },
+      });
+    } catch (error) {
+      await interaction.editReply(`Couldn't update **${repository}**: ${error.message}`);
+    }
+  }
+
+  async function handleRepo(interaction) {
+    const guildId = interaction.guildId;
     const subcommand = interaction.options.getSubcommand();
 
-    if (interaction.commandName === "repo") {
-      if (subcommand === "add") {
-        let repository;
-        try {
-          repository = normalizeRepository(interaction.options.getString("repository", true));
-        } catch (error) {
-          await interaction.reply({ content: error.message, ephemeral: true });
-          return;
-        }
-
-        await interaction.deferReply({ ephemeral: true });
-        try {
-          const latest = await github.getLatestRelease(repository);
-          const added = store.addSubscription(guildId, repository, latest?.id ?? null);
-          await interaction.editReply(added
-            ? `Now monitoring **${repository}**. Existing releases were recorded as the starting point; future releases will be announced.`
-            : `**${repository}** is already being monitored.`);
-        } catch (error) {
-          await interaction.editReply(`Couldn't add **${repository}**: ${error.message}`);
-        }
-        return;
-      }
-
-      if (subcommand === "remove") {
-        let repository;
-        try {
-          repository = normalizeRepository(interaction.options.getString("repository", true));
-        } catch (error) {
-          await interaction.reply({ content: error.message, ephemeral: true });
-          return;
-        }
-        const removed = store.removeSubscription(guildId, repository);
-        await interaction.reply({
-          content: removed
-            ? `Stopped monitoring **${repository}**.`
-            : `**${repository}** wasn't being monitored.`,
-          ephemeral: true,
-        });
-        return;
-      }
-
-      const repositories = store.listSubscriptions(guildId).map((row) => row.repository);
-      const pages = formatRepositoryPages(repositories);
-      await interaction.reply({ content: pages[0], ephemeral: true });
-      for (const page of pages.slice(1)) {
-        await interaction.followUp({ content: page, ephemeral: true });
-      }
+    if (subcommand === "list") {
+      const subscriptions = store.listSubscriptions(guildId);
+      const count = subscriptions.length;
+      await sendPages(interaction, paginate(
+        `Monitoring ${count} ${count === 1 ? "repository" : "repositories"}:\n`,
+        subscriptions.map((subscription) => `• \`${subscription.repository}\`: ${describeSubscription(subscription)}`),
+        "No repositories are being monitored. Use `/repo add` to add one.",
+      ));
       return;
     }
 
+    let repository;
+    try {
+      repository = normalizeRepository(interaction.options.getString("repository", true));
+    } catch (error) {
+      await interaction.reply({ content: error.message, ephemeral: true });
+      return;
+    }
+
+    if (subcommand === "remove") {
+      const removed = store.removeSubscription(guildId, repository);
+      await interaction.reply({
+        content: removed
+          ? `Stopped monitoring **${repository}**.`
+          : `**${repository}** wasn't being monitored.`,
+        ephemeral: true,
+      });
+      return;
+    }
+
+    try {
+      if (subcommand === "add") {
+        await handleAdd(interaction, repository);
+      } else {
+        await handleSettings(interaction, repository);
+      }
+    } catch (error) {
+      if (interaction.deferred || interaction.replied) {
+        throw error;
+      }
+      await interaction.reply({ content: error.message, ephemeral: true, allowedMentions: { parse: [] } });
+    }
+  }
+
+  async function handleChannel(interaction) {
+    const guildId = interaction.guildId;
+    const subcommand = interaction.options.getSubcommand();
     if (subcommand === "set") {
       const channel = interaction.options.getChannel("channel", true);
-      const permissions = channel.permissionsFor(interaction.client.user);
-      const requiredPermissions = [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.EmbedLinks,
-      ];
-      if (!permissions?.has(requiredPermissions)) {
-        await interaction.reply({
-          content: "I need **View Channel**, **Send Messages**, and **Embed Links** permissions there.",
-          ephemeral: true,
-        });
+      const problem = checkChannelPermissions(channel, interaction.client.user);
+      if (problem) {
+        await interaction.reply({ content: problem, ephemeral: true });
         return;
       }
       store.setChannel(guildId, channel.id);
+      const published = channel.type === ChannelType.GuildAnnouncement
+        ? " It's an Announcement channel, so posts will also be published to servers that follow it."
+        : "";
       await interaction.reply({
-        content: `Release announcements will be sent to <#${channel.id}>.`,
+        content: `Release announcements will be sent to <#${channel.id}>.${published}`,
         ephemeral: true,
       });
       return;
@@ -261,7 +491,101 @@ function createCommandHandler({ store, github }) {
         : "No announcement channel is set. Use `/channel set` to choose one.",
       ephemeral: true,
     });
-  };
+  }
+
+  async function handleAnnounce(interaction) {
+    let repository;
+    let pingRoleId;
+    try {
+      repository = normalizeRepository(interaction.options.getString("repository", true));
+      [pingRoleId] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
+    } catch (error) {
+      await interaction.reply({ content: error.message, ephemeral: true });
+      return;
+    }
+    const requested = interaction.options.getString("version")?.trim() || "latest";
+    const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
+
+    const subscription = store.getSubscription?.(interaction.guildId, repository);
+    const channelId = subscription?.channel_id || store.getChannel(interaction.guildId);
+    if (!channelId) {
+      await interaction.reply({
+        content: "No announcement channel is set. Use `/channel set` to choose one.",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      const release = requested.toLowerCase() === "latest"
+        ? await github.getLatestRelease(repository, { includePrereleases })
+        : await github.getReleaseByTag(repository, requested);
+      if (!release) {
+        await interaction.editReply(includePrereleases
+          ? `**${repository}** has no releases yet.`
+          : `**${repository}** has no stable releases. Set \`prereleases: True\` to include pre-releases.`);
+        return;
+      }
+
+      const channel = await interaction.client.channels.fetch(channelId);
+      if (!channel?.isTextBased() || typeof channel.send !== "function") {
+        await interaction.editReply("The announcement channel is unavailable. Use `/channel set` to choose another.");
+        return;
+      }
+      await sendAnnouncement(channel, createReleaseMessage(repository, release, { pingRoleId }));
+      await interaction.editReply(
+        `Announced **${repository} ${release.tag_name || "release"}** in <#${channelId}>.`,
+      );
+    } catch (error) {
+      await interaction.editReply(`Couldn't announce **${repository}**: ${error.message}`);
+    }
+  }
+
+  async function handleStatus(interaction) {
+    const status = getPollerStatus() ?? {};
+    const subscriptions = store.listSubscriptions(interaction.guildId);
+    const header = [
+      `**Checks:** every ${Math.round(pollIntervalSeconds / 60) || 1} min`
+        + (status.lastPollFinishedAt ? ` · last finished ${relativeTime(status.lastPollFinishedAt)}` : " · no check has finished yet")
+        + (status.lastPollStartedAt ? ` · next ${relativeTime(status.lastPollStartedAt + pollIntervalSeconds * 1000)}` : ""),
+      `**GitHub token:** ${hasGithubToken ? "set" : "not set (lower rate limit, public repositories only)"}`,
+      `**Server channel:** ${store.getChannel(interaction.guildId) ? `<#${store.getChannel(interaction.guildId)}>` : "not set"}`,
+      "",
+      "",
+    ].join("\n");
+    const lines = subscriptions.map((subscription) => {
+      const checked = subscription.last_checked_at ? `checked ${relativeTime(subscription.last_checked_at)}` : "not checked yet";
+      const state = subscription.last_error ? `⚠️ ${subscription.last_error.slice(0, 200)}` : "✅ OK";
+      return `• \`${subscription.repository}\` (${subscription.watch ?? "releases"}): ${state}, ${checked}`;
+    });
+    await sendPages(interaction, paginate(header, lines, `${header}No repositories are being monitored.`));
+  }
+
+  async function handleCommand(interaction) {
+    if (interaction.isAutocomplete?.()) {
+      await handleAutocomplete(interaction);
+      return;
+    }
+    if (!["repo", "channel", "announce", "status"].includes(interaction.commandName)) {
+      return;
+    }
+    if (!await ensureManager(interaction)) {
+      return;
+    }
+
+    if (interaction.commandName === "repo") {
+      await handleRepo(interaction);
+    } else if (interaction.commandName === "channel") {
+      await handleChannel(interaction);
+    } else if (interaction.commandName === "announce") {
+      await handleAnnounce(interaction);
+    } else {
+      await handleStatus(interaction);
+    }
+  }
+
+  return handleCommand;
 }
 
 module.exports = {
@@ -269,4 +593,6 @@ module.exports = {
   createCommandHandler,
   formatRepositoryPages,
   normalizeRepository,
+  normalizeBranch,
+  WATCH_TYPES,
 };

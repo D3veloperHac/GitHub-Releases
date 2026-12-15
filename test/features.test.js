@@ -1,0 +1,272 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { ChannelType } = require("discord.js");
+const { openDatabase, createStore } = require("../src/database");
+const { createPoller } = require("../src/poller");
+const { createReleaseMessage, createTagMessage, createCommitsMessage } = require("../src/format");
+const { commands, createCommandHandler, normalizeBranch } = require("../src/commands");
+
+const quiet = { info() {}, error() {} };
+
+function fakeChannel(type = ChannelType.GuildText) {
+  const channel = {
+    id: "chan-1",
+    type,
+    sent: [],
+    crossposted: 0,
+    isTextBased: () => true,
+    async send(message) {
+      channel.sent.push(message);
+      return { crosspost: async () => { channel.crossposted += 1; } };
+    },
+  };
+  return channel;
+}
+
+function setup({ channel = fakeChannel(), github = {} } = {}) {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  const client = { channels: { fetch: async () => channel } };
+  const poller = createPoller({ client, store, github, logger: quiet });
+  return { store, poller, channel };
+}
+
+test("all slash commands build valid Discord payloads", () => {
+  const names = commands.map((command) => command.toJSON().name);
+  assert.deepEqual(names, ["repo", "channel", "announce", "status"]);
+});
+
+test("pre-releases and drafts are skipped when disabled, but the checkpoint still advances", async () => {
+  const releases = [
+    { id: 2, tag_name: "v2-beta", prerelease: true, html_url: "https://github.com/o/r/releases/2" },
+    { id: 3, tag_name: "v2-draft", draft: true, html_url: "https://github.com/o/r/releases/3" },
+    { id: 4, tag_name: "v2", html_url: "https://github.com/o/r/releases/4" },
+  ];
+  const { store, poller, channel } = setup({
+    github: { getNewReleases: async (_repo, last) => releases.filter((release) => release.id > (last ?? 0)) },
+  });
+  store.addSubscription("g", "o/r", 1, { includePrereleases: false });
+
+  await poller.poll();
+  await poller.poll();
+
+  assert.deepEqual(channel.sent.map((message) => message.embeds[0].title), ["o/r v2"]);
+  assert.equal(store.getSubscription("g", "o/r").last_release_id, 4);
+  assert.equal(store.getSubscription("g", "o/r").last_error, null);
+  assert.ok(store.getSubscription("g", "o/r").last_checked_at > 0);
+});
+
+test("role pings mention only the chosen role", () => {
+  const message = createReleaseMessage("o/r", { tag_name: "v1", html_url: "https://github.com/o/r/releases/1", body: "@everyone" }, { pingRoleId: "123" });
+  assert.equal(message.content, "<@&123>");
+  assert.deepEqual(message.allowedMentions, { parse: [], roles: ["123"] });
+  assert.deepEqual(createReleaseMessage("o/r", { tag_name: "v1" }).allowedMentions, { parse: [] });
+});
+
+test("release messages get a GitHub button and download buttons for assets", () => {
+  const assets = Array.from({ length: 12 }, (_, index) => ({
+    name: `file-${index}.zip`,
+    browser_download_url: `https://github.com/o/r/releases/download/v1/file-${index}.zip`,
+  }));
+  const message = createReleaseMessage("o/r", { tag_name: "v1", html_url: "https://github.com/o/r/releases/tag/v1", assets });
+  const buttons = message.components.flatMap((row) => row.components);
+  assert.equal(message.components.length, 2);
+  assert.ok(message.components.every((row) => row.components.length <= 5));
+  assert.equal(buttons[0].label, "View on GitHub");
+  assert.equal(buttons.length, 10);
+  assert.ok(buttons.every((button) => button.style === 5 && button.url.startsWith("https://")));
+  assert.match(message.embeds[0].fields.at(-1).value, /12 files/);
+});
+
+test("announcement channels publish each post", async () => {
+  const channel = fakeChannel(ChannelType.GuildAnnouncement);
+  const { store, poller } = setup({
+    channel,
+    github: { getNewReleases: async () => [{ id: 5, tag_name: "v5", html_url: "https://github.com/o/r/releases/5" }] },
+  });
+  store.addSubscription("g", "o/r", 4);
+  await poller.poll();
+  assert.equal(channel.sent.length, 1);
+  assert.equal(channel.crossposted, 1);
+});
+
+test("a repository's own channel overrides the server channel", async () => {
+  const fetched = [];
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "server-chan");
+  store.addSubscription("g", "o/r", 4, { channelId: "repo-chan" });
+  const channel = fakeChannel();
+  const poller = createPoller({
+    client: { channels: { fetch: async (id) => { fetched.push(id); return channel; } } },
+    store,
+    github: { getNewReleases: async () => [{ id: 5, tag_name: "v5" }] },
+    logger: quiet,
+  });
+  await poller.poll();
+  assert.deepEqual(fetched, ["repo-chan"]);
+});
+
+test("new tags are announced once, oldest first", async () => {
+  let tags = [{ name: "v1", commit: { sha: "a".repeat(40) } }];
+  const { store, poller, channel } = setup({ github: { getTags: async () => tags } });
+  store.addSubscription("g", "o/r", null, { watch: "tags", checkpoint: JSON.stringify(["v1"]) });
+
+  await poller.poll();
+  assert.equal(channel.sent.length, 0);
+
+  tags = [{ name: "v3" }, { name: "v2" }, ...tags];
+  await poller.poll();
+  await poller.poll();
+  assert.deepEqual(channel.sent.map((message) => message.embeds[0].title), ["o/r v2", "o/r v3"]);
+  assert.equal(channel.sent[0].components[0].components[1].url, "https://github.com/o/r/archive/refs/tags/v2.zip");
+});
+
+test("new commits are summarised in one message with a compare link", async () => {
+  const commit = (sha, message) => ({
+    sha: sha.repeat(40),
+    html_url: `https://github.com/o/r/commit/${sha.repeat(40)}`,
+    commit: { message, author: { name: "Ada" } },
+  });
+  let commits = [commit("a", "first")];
+  const { store, poller, channel } = setup({ github: { getCommits: async (_repo, branch) => { assert.equal(branch, "dev"); return commits; } } });
+  store.addSubscription("g", "o/r", null, { watch: "commits", branch: "dev", checkpoint: "a".repeat(40) });
+
+  await poller.poll();
+  assert.equal(channel.sent.length, 0);
+
+  commits = [commit("c", "third\n\nbody"), commit("b", "second"), ...commits];
+  await poller.poll();
+  await poller.poll();
+  assert.equal(channel.sent.length, 1);
+  const embed = channel.sent[0].embeds[0];
+  assert.equal(embed.title, "o/r: 2 new commits on dev");
+  assert.match(embed.description, /third — Ada/);
+  assert.doesNotMatch(embed.description, /body/);
+  assert.equal(embed.url, `https://github.com/o/r/compare/${"a".repeat(40)}...${"c".repeat(40)}`);
+  assert.equal(store.getSubscription("g", "o/r").checkpoint, "c".repeat(40));
+});
+
+test("errors are recorded for /status", async () => {
+  const { store, poller } = setup({ github: { getNewReleases: async () => { throw new Error("rate limited"); } } });
+  store.addSubscription("g", "o/r", 1);
+  await poller.poll();
+  assert.equal(store.getSubscription("g", "o/r").last_error, "rate limited");
+  assert.ok(poller.status().lastPollFinishedAt > 0);
+});
+
+test("tag and commit message builders handle edge cases", () => {
+  const tag = createTagMessage("o/r", { name: "release/1.0" });
+  assert.match(tag.embeds[0].url, /tree\/release%2F1\.0$/);
+  const many = Array.from({ length: 15 }, (_, index) => ({ sha: String(index).padStart(40, "0"), html_url: `https://github.com/o/r/commit/${index}`, commit: { message: `m${index}` } }));
+  const summary = createCommitsMessage("o/r", null, many, { incomplete: true });
+  assert.equal(summary.embeds[0].title, "o/r: 15+ new commits on default branch");
+  assert.match(summary.embeds[0].description, /…and 5\+ more/);
+  assert.equal(summary.components[0].components.length, 1);
+});
+
+test("branch names are validated", () => {
+  assert.equal(normalizeBranch(" main "), "main");
+  assert.equal(normalizeBranch("feature/x"), "feature/x");
+  assert.equal(normalizeBranch(""), null);
+  assert.throws(() => normalizeBranch("bad name"));
+  assert.throws(() => normalizeBranch("a..b"));
+});
+
+function fakeInteraction({ commandName, subcommand = null, options = {}, autocomplete = null }) {
+  const replies = [];
+  return {
+    commandName,
+    guildId: "g",
+    replies,
+    deferred: false,
+    replied: false,
+    client: { user: { id: "bot" }, channels: { fetch: async () => fakeChannel() } },
+    appPermissions: { has: () => false },
+    memberPermissions: { has: () => true },
+    inGuild: () => true,
+    isAutocomplete: () => autocomplete !== null,
+    options: {
+      getSubcommand: () => subcommand,
+      getString: (name) => options[name] ?? null,
+      getBoolean: (name) => options[name] ?? null,
+      getChannel: (name) => options[name] ?? null,
+      getRole: (name) => options[name] ?? null,
+      getFocused: () => autocomplete,
+    },
+    async respond(choices) { replies.push(choices); },
+    async reply(message) { this.replied = true; replies.push(message.content); },
+    async followUp(message) { replies.push(message.content); },
+    async deferReply() { this.deferred = true; },
+    async editReply(message) { replies.push(typeof message === "string" ? message : message.content); },
+  };
+}
+
+test("commands add, configure, autocomplete and report status", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  const github = {
+    getCommits: async () => [{ sha: "f".repeat(40) }],
+    getTags: async () => [{ name: "v1" }],
+    getLatestRelease: async () => ({ id: 9 }),
+  };
+  const handle = createCommandHandler({ store, github, pollIntervalSeconds: 300 });
+  const role = { id: "role-1", name: "Updates", mentionable: false, managed: false };
+
+  let interaction = fakeInteraction({
+    commandName: "repo",
+    subcommand: "add",
+    options: { repository: "o/r", watch: "commits", branch: "main", ping_role: role },
+  });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Now monitoring \*\*o\/r\*\* \(commits on `main` · pings <@&role-1>\)/);
+  assert.match(interaction.replies[0], /isn't mentionable/);
+  assert.equal(store.getSubscription("g", "o/r").checkpoint, "f".repeat(40));
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", branch: "main" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /only applies when `watch` is \*\*Commits\*\*/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", ping_role: { id: "g" } } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /@everyone/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "tags", reset: "ping_role", prereleases: false } });
+  await handle(interaction);
+  const updated = store.getSubscription("g", "o/r");
+  assert.equal(updated.watch, "tags");
+  assert.equal(updated.branch, null);
+  assert.equal(updated.ping_role_id, null);
+  assert.equal(updated.include_prereleases, false);
+  assert.equal(updated.checkpoint, JSON.stringify(["v1"]));
+  assert.match(interaction.replies[0], /new starting point/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r" } });
+  await handle(interaction);
+  assert.equal(interaction.replies[0], "**o/r**: tags");
+
+  interaction = fakeInteraction({ commandName: "announce", autocomplete: { name: "repository", value: "O/" } });
+  await handle(interaction);
+  assert.deepEqual(interaction.replies[0], [{ name: "o/r", value: "o/r" }]);
+
+  store.recordCheck("g", "o/r", "GitHub API rate limit or permission error (403).", Date.now());
+  interaction = fakeInteraction({ commandName: "status" });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /every 5 min/);
+  assert.match(interaction.replies[0], /not set \(lower rate limit/);
+  assert.match(interaction.replies[0], /`o\/r` \(tags\): ⚠️ GitHub API rate limit/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "list" });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /`o\/r`: tags/);
+});
+
+test("/announce latest skips pre-releases unless asked", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  const calls = [];
+  const github = { getLatestRelease: async (_repo, options) => { calls.push(options); return { id: 1, tag_name: "v1" }; } };
+  const handle = createCommandHandler({ store, github });
+  await handle(fakeInteraction({ commandName: "announce", options: { repository: "o/r" } }));
+  await handle(fakeInteraction({ commandName: "announce", options: { repository: "o/r", prereleases: true } }));
+  assert.deepEqual(calls, [{ includePrereleases: false }, { includePrereleases: true }]);
+});

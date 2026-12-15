@@ -23,6 +23,9 @@ function createGitHubClient(token) {
       if (response.status === 403 || response.status === 429) {
         throw new Error(`GitHub API rate limit or permission error (${response.status}).`);
       }
+      if (response.status === 409) {
+        throw new Error(`${repository} is empty (it has no commits yet).`);
+      }
       throw new Error(`GitHub API returned HTTP ${response.status} for ${repository}.`);
     }
 
@@ -41,9 +44,46 @@ function createGitHubClient(token) {
   }
 
   return {
-    async getLatestRelease(repository) {
-      const releases = await getReleasePage(repository, 1, 1);
-      return releases[0] ?? null;
+    /**
+     * Newest release on the repository's releases list. With
+     * includePrereleases: false, pre-releases and drafts are skipped.
+     */
+    async getLatestRelease(repository, { includePrereleases = true } = {}) {
+      if (includePrereleases) {
+        const releases = await getReleasePage(repository, 1, 1);
+        return releases[0] ?? null;
+      }
+      const releases = await getReleasePage(repository, 1, 30);
+      return releases.find((release) => !release.prerelease && !release.draft) ?? null;
+    },
+
+    /** Up to 100 tags, as GitHub lists them (newest-looking names first). */
+    async getTags(repository) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/tags`);
+      url.searchParams.set("per_page", String(PAGE_SIZE));
+      const tags = await request(repository, url);
+      if (!Array.isArray(tags)) {
+        throw new Error(`GitHub returned an unexpected tags response for ${repository}.`);
+      }
+      return tags;
+    },
+
+    /** Up to 100 recent commits on a branch (the default branch when branch is empty), newest first. */
+    async getCommits(repository, branch = null) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/commits`);
+      url.searchParams.set("per_page", String(PAGE_SIZE));
+      if (branch) {
+        url.searchParams.set("sha", branch);
+      }
+      const commits = await request(repository, url, {
+        notFoundMessage: branch
+          ? `Branch \`${branch}\` was not found in ${repository} (or the repository isn't accessible).`
+          : undefined,
+      });
+      if (!Array.isArray(commits)) {
+        throw new Error(`GitHub returned an unexpected commits response for ${repository}.`);
+      }
+      return commits;
     },
 
     async getReleaseByTag(repository, tag) {

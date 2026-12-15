@@ -4,9 +4,12 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 
 ## Features
 
-- `/repo add`, `/repo remove`, and `/repo list` manage subscriptions for the current server.
-- `/channel set` and `/channel show` configure the announcement destination.
-- New releases include the repository, tag/version, release notes, publication date, and a direct GitHub link.
+- `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
+- Watch each repository's **releases**, **tags**, or **commits** on a branch.
+- Per-repository options: skip pre-releases, ping a role, and post to a different channel.
+- `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
+- New releases include the repository, tag/version, release notes, publication date, a "View on GitHub" button, and download buttons for release files.
+- `/announce` posts a release on demand; `/status` shows when each repository was last checked and any errors.
 - Existing latest releases are recorded when a repository is added, so setup does not announce old releases.
 - Uses a persistent SQLite database, disables unsolicited Discord mentions in release notes, and reports repository/API errors without stopping checks for other repositories.
 - Supports public and token-accessible private repositories.
@@ -14,7 +17,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Requirements
 
 - Node.js 22 or newer
-- A Discord application and bot, invited to your server with `View Channels`, `Send Messages`, and `Embed Links`
+- A Discord application and bot, invited to your server with `View Channels`, `Send Messages`, and `Embed Links`. To ping roles that aren't set as mentionable, also grant `Mention @everyone, @here, and All Roles`.
 - A GitHub token is optional for public repositories and recommended for GitHub API rate limits. It must have read access to any private repositories being monitored.
 
 ## Configure and run
@@ -36,10 +39,21 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | --- | --- |
 | `/channel set channel:#releases` | Set the server's announcement channel |
 | `/channel show` | Show the current announcement channel |
-| `/repo add repository:owner/name` | Begin monitoring a repository |
+| `/repo add repository:owner/name [watch] [branch] [channel] [ping_role] [prereleases]` | Begin monitoring a repository |
+| `/repo settings repository:owner/name [watch] [branch] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name` | Stop monitoring a repository |
-| `/repo list` | List this server's monitored repositories |
-| `/announce repository:owner/name [version:v1.2.0]` | Post a release to the announcement channel now (`version` is a tag or `latest`, the default) |
+| `/repo list` | List this server's monitored repositories and their settings |
+| `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
+| `/status` | Show check timing, GitHub token status, and each repository's last check and error |
+
+Options:
+
+- `watch`: `Releases` (default), `Tags`, or `Commits`. Each repository uses one mode. Changing it records the current state as the new starting point, so nothing old is announced.
+- `branch`: the branch to watch in `Commits` mode (default: the repository's default branch). New commits are posted as one summary per check with a compare link.
+- `channel`: post this repository's announcements in a different channel than the server's default.
+- `ping_role`: a role to ping with each announcement. Other mentions in release notes are always blocked.
+- `prereleases`: set to `False` to skip pre-releases such as betas. Drafts are never announced.
+- `reset`: clear the per-repository channel or ping role.
 
 Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
 
