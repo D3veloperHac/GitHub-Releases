@@ -77,6 +77,9 @@ async function main() {
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.info(`Logged in as ${readyClient.user.tag}.`);
+    console.info(config.githubToken
+      ? "GitHub token: set (5,000 requests an hour)."
+      : "GitHub token: NOT set. GitHub allows only 60 requests an hour; set GITHUB_TOKEN to avoid rate limits.");
 
     // Clean up servers the bot was removed from while it was offline.
     const currentGuildIds = new Set(readyClient.guilds.cache.keys());

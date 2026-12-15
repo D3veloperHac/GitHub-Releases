@@ -26,3 +26,29 @@ test("release polling returns new releases in publication order from the checkpo
     global.fetch = originalFetch;
   }
 });
+
+test("rate limits and bad tokens get clear error messages", async () => {
+  const originalFetch = global.fetch;
+  const respond = (status, headers, body) => async () => ({
+    ok: false,
+    status,
+    headers: new Headers(headers),
+    json: async () => body,
+  });
+  try {
+    global.fetch = respond(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1767323040" }, { message: "API rate limit exceeded" });
+    await assert.rejects(createGitHubClient(null).getTags("o/r"), /rate limit reached \(403\)\. It resets at 03:04 UTC\. No GITHUB_TOKEN is set/);
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), (error) => !/No GITHUB_TOKEN/.test(error.message));
+
+    global.fetch = respond(429, { "retry-after": "120" }, {});
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), /Try again in 2 min\./);
+
+    global.fetch = respond(401, {}, {});
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), /rejected the GITHUB_TOKEN/);
+
+    global.fetch = respond(403, { "x-ratelimit-remaining": "4999" }, { message: "Resource not accessible by personal access token" });
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), /refused access \(403\): Resource not accessible/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});

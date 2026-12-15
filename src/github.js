@@ -1,6 +1,35 @@
 const API_ROOT = "https://api.github.com";
 const PAGE_SIZE = 100;
 
+/** Explains a 403/429 from GitHub: a rate limit (and when it resets) or missing access. */
+async function describeForbidden(response, hasToken) {
+  const headers = response.headers;
+  const remaining = headers?.get?.("x-ratelimit-remaining");
+  const reset = Number(headers?.get?.("x-ratelimit-reset"));
+  const retryAfter = Number(headers?.get?.("retry-after"));
+  let message = "";
+  try {
+    message = String((await response.json())?.message ?? "");
+  } catch {
+    // No JSON body.
+  }
+
+  const rateLimited = remaining === "0" || response.status === 429 || /rate limit/i.test(message);
+  if (rateLimited) {
+    let when = "";
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      when = ` Try again in ${Math.ceil(retryAfter / 60)} min.`;
+    } else if (Number.isFinite(reset) && reset > 0) {
+      when = ` It resets at ${new Date(reset * 1000).toISOString().slice(11, 16)} UTC.`;
+    }
+    const advice = hasToken
+      ? ""
+      : " No GITHUB_TOKEN is set, so the limit is 60 requests an hour, shared with everything on this server's IP address. Set GITHUB_TOKEN to raise it to 5,000.";
+    return `GitHub API rate limit reached (${response.status}).${when}${advice}`;
+  }
+  return `GitHub refused access (${response.status})${message ? `: ${message}` : ""}. If this is a private repository, the GITHUB_TOKEN needs access to it.`;
+}
+
 function createGitHubClient(token) {
   async function request(repository, url, { notFoundMessage } = {}) {
     const headers = {
@@ -20,8 +49,11 @@ function createGitHubClient(token) {
       if (response.status === 404) {
         throw new Error(notFoundMessage ?? `Repository ${repository} was not found or is not accessible.`);
       }
+      if (response.status === 401) {
+        throw new Error("GitHub rejected the GITHUB_TOKEN (401). It may be wrong or expired; create a new one.");
+      }
       if (response.status === 403 || response.status === 429) {
-        throw new Error(`GitHub API rate limit or permission error (${response.status}).`);
+        throw new Error(await describeForbidden(response, Boolean(token)));
       }
       if (response.status === 409) {
         throw new Error(`${repository} is empty (it has no commits yet).`);
