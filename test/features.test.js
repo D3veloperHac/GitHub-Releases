@@ -362,3 +362,47 @@ test("/help uses the new layout with clickable commands and invite buttons", asy
   assert.equal(replies[0].flags & (1 << 6), 1 << 6);
   assert.match(messageText(replies[0]), /<\/help:1{19}>/);
 });
+
+test("a repository watched by several servers is checked on GitHub only once per check", async () => {
+  const calls = [];
+  const github = {
+    getNewReleases: async (repository, last) => { calls.push(["releases", repository, last]); return [{ id: 2, tag_name: "v2" }]; },
+    getCommits: async (repository, branch) => { calls.push(["commits", repository, branch]); return [{ sha: "b".repeat(40), html_url: "https://github.com/o/c/commit/b", commit: { message: "m" } }]; },
+  };
+  const store = createStore(openDatabase(":memory:"));
+  const sentTo = [];
+  for (const guildId of ["g1", "g2", "g3"]) {
+    store.setChannel(guildId, `chan-${guildId}`);
+    store.addSubscription(guildId, "o/r", 1);
+    store.addSubscription(guildId, "o/c", null, { watch: "commits", branch: "main", checkpoint: "a".repeat(40) });
+  }
+  const client = {
+    channels: {
+      fetch: async (id) => ({ id, isTextBased: () => true, send: async () => { sentTo.push(id); return {}; } }),
+    },
+  };
+  const poller = createPoller({ client, store, github, logger: quiet });
+
+  await poller.poll();
+  assert.deepEqual(calls, [["commits", "o/c", "main"], ["releases", "o/r", 1]]);
+  assert.equal(sentTo.length, 6); // every server still gets both announcements
+
+  await poller.poll(); // the next check asks GitHub again
+  assert.equal(calls.length, 4);
+});
+
+test("removing a server deletes its settings and repositories only", () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g1", "c1");
+  store.addSubscription("g1", "o/a", 1);
+  store.addSubscription("g1", "o/b", 1);
+  store.addSubscription("g2", "o/a", 1);
+  assert.deepEqual(store.listGuildIds().sort(), ["g1", "g2"]);
+
+  assert.equal(store.removeGuild("g1"), 2);
+  assert.equal(store.getChannel("g1"), null);
+  assert.deepEqual(store.listSubscriptions("g1"), []);
+  assert.deepEqual(store.listGuildIds(), ["g2"]);
+  assert.equal(store.listSubscriptions("g2").length, 1);
+  assert.equal(store.removeGuild("missing"), 0);
+});

@@ -13,6 +13,8 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 - Existing latest releases are recorded when a repository is added, so setup does not announce old releases.
 - Uses a persistent SQLite database, disables unsolicited Discord mentions in release notes, and reports repository/API errors without stopping checks for other repositories.
 - Supports public and token-accessible private repositories.
+- Each repository is checked on GitHub once per check, however many servers watch it.
+- When the bot is removed from a server (including while it was offline), that server's settings and repositories are deleted.
 
 ## Requirements
 

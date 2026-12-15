@@ -61,8 +61,31 @@ async function main() {
     });
   });
 
+  // Delete a server's data when the bot is removed from it. An unavailable
+  // guild means a Discord outage, not a removal, so it's kept.
+  client.on(Events.GuildDelete, (guild) => {
+    if (!guild.available) {
+      return;
+    }
+    try {
+      const removed = store.removeGuild(guild.id);
+      console.info(`Removed from server ${guild.id}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
+    } catch (error) {
+      console.error(`Couldn't delete data for server ${guild.id}: ${error.message}`);
+    }
+  });
+
   client.once(Events.ClientReady, async (readyClient) => {
     console.info(`Logged in as ${readyClient.user.tag}.`);
+
+    // Clean up servers the bot was removed from while it was offline.
+    const currentGuildIds = new Set(readyClient.guilds.cache.keys());
+    for (const guildId of store.listGuildIds()) {
+      if (!currentGuildIds.has(guildId)) {
+        const removed = store.removeGuild(guildId);
+        console.info(`No longer in server ${guildId}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
+      }
+    }
     try {
       const registered = await rest.put(commandRoute, { body: commands.map((command) => command.toJSON()) });
       commandIds = Object.fromEntries(registered.map((command) => [command.name, command.id]));

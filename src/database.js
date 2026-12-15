@@ -171,6 +171,21 @@ function createStore(db) {
         WHERE guild_id = ? AND repository = ?
       `).run(checkpoint, guildId, repository);
     },
+    /** Deletes everything stored for a server. Returns the number of repositories removed. */
+    removeGuild(guildId) {
+      return db.transaction(() => {
+        const removed = db.prepare("DELETE FROM subscriptions WHERE guild_id = ?").run(guildId).changes;
+        db.prepare("DELETE FROM guild_settings WHERE guild_id = ?").run(guildId);
+        return removed;
+      })();
+    },
+    /** IDs of every server with stored settings or repositories. */
+    listGuildIds() {
+      return db.prepare(`
+        SELECT guild_id FROM guild_settings
+        UNION SELECT guild_id FROM subscriptions
+      `).all().map((row) => row.guild_id);
+    },
     recordCheck(guildId, repository, error = null, checkedAt = Date.now()) {
       recordCheck.run(checkedAt, error, guildId, repository);
     },

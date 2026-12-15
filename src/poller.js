@@ -45,7 +45,30 @@ async function sendAnnouncement(channel, message, logger = console) {
   return sent;
 }
 
-function createPoller({ client, store, github, logger = console }) {
+/**
+ * Wraps the GitHub client so that, during one check, identical requests are
+ * made only once. When several servers watch the same repository, GitHub is
+ * asked once and every server gets the same answer.
+ */
+function createSharedGitHub(github) {
+  const cache = new Map();
+  const shared = (method) => (...args) => {
+    const key = JSON.stringify([method, ...args]);
+    if (!cache.has(key)) {
+      cache.set(key, github[method](...args));
+    }
+    return cache.get(key);
+  };
+  return {
+    getNewReleases: shared("getNewReleases"),
+    getTags: shared("getTags"),
+    getCommits: shared("getCommits"),
+    requestCount: () => cache.size,
+  };
+}
+
+function createPoller({ client, store, github: baseGitHub, logger = console }) {
+  let github = baseGitHub;
   let currentPoll = null;
   const status = { lastPollStartedAt: null, lastPollFinishedAt: null };
 
@@ -53,6 +76,7 @@ function createPoller({ client, store, github, logger = console }) {
     if (!currentPoll) {
       status.lastPollStartedAt = Date.now();
       currentPoll = (async () => {
+        github = createSharedGitHub(baseGitHub);
         try {
           const subscriptions = store.listAllSubscriptions();
           for (const subscription of subscriptions) {
@@ -62,6 +86,7 @@ function createPoller({ client, store, github, logger = console }) {
           logger.error(`Release polling failed: ${error.message}`);
         }
       })().finally(() => {
+        github = baseGitHub;
         status.lastPollFinishedAt = Date.now();
         currentPoll = null;
       });
@@ -181,4 +206,4 @@ function createPoller({ client, store, github, logger = console }) {
   return { poll, stop, status: () => ({ ...status }) };
 }
 
-module.exports = { createPoller, createBaseline, sendAnnouncement };
+module.exports = { createPoller, createBaseline, createSharedGitHub, sendAnnouncement };
