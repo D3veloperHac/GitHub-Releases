@@ -27,7 +27,11 @@ async function describeForbidden(response, hasToken) {
       : " No GITHUB_TOKEN is set, so the limit is 60 requests an hour, shared with everything on this server's IP address. Set GITHUB_TOKEN to raise it to 5,000.";
     return `GitHub API rate limit reached (${response.status}).${when}${advice}`;
   }
-  return `GitHub refused access (${response.status})${message ? `: ${message}` : ""}. If this is a private repository, the GITHUB_TOKEN needs access to it.`;
+  // GitHub's own message is specific (for example an organization's token
+  // policy), so only add the generic hint when it doesn't say much.
+  const generic = !message || /not accessible|not found|forbidden$/i.test(message);
+  const hint = generic ? " If this is a private repository, the GITHUB_TOKEN needs access to it." : "";
+  return `GitHub refused access (${response.status})${message ? `: ${message.replace(/\.?$/, ".")}` : "."}${hint}`;
 }
 
 function createGitHubClient(token) {

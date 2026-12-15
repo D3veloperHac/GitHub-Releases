@@ -47,7 +47,13 @@ test("rate limits and bad tokens get clear error messages", async () => {
     await assert.rejects(createGitHubClient("t").getTags("o/r"), /rejected the GITHUB_TOKEN/);
 
     global.fetch = respond(403, { "x-ratelimit-remaining": "4999" }, { message: "Resource not accessible by personal access token" });
-    await assert.rejects(createGitHubClient("t").getTags("o/r"), /refused access \(403\): Resource not accessible/);
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), /refused access \(403\): Resource not accessible by personal access token\. If this is a private repository/);
+
+    global.fetch = respond(403, { "x-ratelimit-remaining": "4999" }, {
+      message: "The 'Org' organization forbids access via a fine-grained personal access tokens if the token's lifetime is greater than 366 days.",
+    });
+    await assert.rejects(createGitHubClient("t").getTags("o/r"), (error) =>
+      /refused access \(403\): The 'Org' organization forbids .* 366 days\.$/.test(error.message));
   } finally {
     global.fetch = originalFetch;
   }
