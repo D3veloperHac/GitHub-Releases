@@ -23,32 +23,28 @@ function timestamp(isoDate) {
   return Number.isNaN(time) ? "Unknown" : `<t:${Math.floor(time / 1000)}:F>`;
 }
 
-function linkButton(label, url, emoji = null) {
+function linkButton(label, url) {
   if (typeof url !== "string" || !url.startsWith("https://") || url.length > MAX_BUTTON_URL) {
     return null;
   }
-  const button = { type: 2, style: 5, label: truncate(label, MAX_BUTTON_LABEL), url };
-  if (emoji) {
-    button.emoji = { name: emoji };
-  }
-  return button;
+  return { type: 2, style: 5, label: truncate(label, MAX_BUTTON_LABEL), url };
 }
 
 // File types, checked in order. `rank` puts installers first and
 // checksums/signatures last.
 const ASSET_KINDS = [
-  { pattern: /\.(sha\d*|sha\d+sum|md5|asc|sig|minisig|pem|sbom|spdx|intoto\.jsonl)$|checksums?|sums\.txt$/i, emoji: "🔐", rank: 9 },
-  { pattern: /\.(apk|aab)$/i, emoji: "🤖", rank: 1 },
-  { pattern: /\.ipa$/i, emoji: "📱", rank: 1 },
-  { pattern: /\.(exe|msi|msix|appx|appinstaller)$/i, emoji: "🪟", rank: 1 },
-  { pattern: /\.(dmg|pkg)$/i, emoji: "🍎", rank: 1 },
-  { pattern: /\.(deb|rpm|appimage|flatpak|snap|apk\.tar\.gz)$/i, emoji: "🐧", rank: 1 },
-  { pattern: /\.(jar|vsix|crx|xpi|whl|nupkg|gem)$/i, emoji: "📦", rank: 2 },
-  { pattern: /\.(zip|7z|rar|tar|tgz|gz|bz2|xz|zst)$/i, emoji: "🗜️", rank: 3 },
+  { pattern: /\.(sha\d*|sha\d+sum|md5|asc|sig|minisig|pem|sbom|spdx|intoto\.jsonl)$|checksums?|sums\.txt$/i, rank: 9 },
+  { pattern: /\.(apk|aab)$/i, rank: 1 },
+  { pattern: /\.ipa$/i, rank: 1 },
+  { pattern: /\.(exe|msi|msix|appx|appinstaller)$/i, rank: 1 },
+  { pattern: /\.(dmg|pkg)$/i, rank: 1 },
+  { pattern: /\.(deb|rpm|appimage|flatpak|snap|apk\.tar\.gz)$/i, rank: 1 },
+  { pattern: /\.(jar|vsix|crx|xpi|whl|nupkg|gem)$/i, rank: 2 },
+  { pattern: /\.(zip|7z|rar|tar|tgz|gz|bz2|xz|zst)$/i, rank: 3 },
 ];
 
 function assetKind(name) {
-  return ASSET_KINDS.find((kind) => kind.pattern.test(name)) ?? { emoji: "📄", rank: 4 };
+  return ASSET_KINDS.find((kind) => kind.pattern.test(name)) ?? { rank: 4 };
 }
 
 function formatSize(bytes) {
@@ -79,7 +75,7 @@ function assetButton(asset) {
   const size = formatSize(asset.size);
   const suffix = size ? ` · ${size}` : "";
   const name = shortenName(asset.name, MAX_BUTTON_LABEL - suffix.length);
-  return linkButton(`${name}${suffix}`, asset.browser_download_url, assetKind(asset.name).emoji);
+  return linkButton(`${name}${suffix}`, asset.browser_download_url);
 }
 
 /** Installers first, checksums last; otherwise GitHub's order. */
@@ -142,7 +138,7 @@ function createReleaseEmbed(repository, release) {
 function createReleaseMessage(repository, release, { pingRoleId = null } = {}) {
   const assets = sortAssets(Array.isArray(release.assets) ? release.assets : []);
   const buttons = [
-    linkButton("View on GitHub", release.html_url, "🔗"),
+    linkButton("View on GitHub", release.html_url),
     ...assets.slice(0, MAX_ASSET_BUTTONS).map(assetButton),
   ];
   return withPing({
@@ -170,8 +166,8 @@ function createTagMessage(repository, tag, { pingRoleId = null } = {}) {
       footer: { text: "GitHub Tags" },
     }],
     components: toRows([
-      linkButton("View on GitHub", treeUrl, "🔗"),
-      linkButton("Source code (.zip)", `https://github.com/${repository}/archive/refs/tags/${encoded}.zip`, "🗜️"),
+      linkButton("View on GitHub", treeUrl),
+      linkButton("Source code (.zip)", `https://github.com/${repository}/archive/refs/tags/${encoded}.zip`),
     ]),
   }, pingRoleId);
 }
@@ -208,8 +204,8 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
       timestamp: newest.commit?.committer?.date ?? undefined,
     }],
     components: toRows([
-      compareUrl ? linkButton("Compare changes", compareUrl, "🔀") : null,
-      linkButton("Latest commit", newest.html_url, "🔗"),
+      compareUrl ? linkButton("Compare changes", compareUrl) : null,
+      linkButton("Latest commit", newest.html_url),
     ]),
   }, pingRoleId);
 }
