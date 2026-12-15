@@ -1,9 +1,16 @@
 const {
   ChannelType,
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require("discord.js");
-const { createReleaseMessage } = require("./format");
+const {
+  createReleaseMessage,
+  linkButton,
+  separator,
+  text,
+  v2Message,
+} = require("./format");
 const { createBaseline, sendAnnouncement } = require("./poller");
 const { WATCH_TYPES } = require("./database");
 
@@ -139,19 +146,26 @@ const commands = [
 ];
 
 const BOT_SUMMARY = "Announces new GitHub releases, tags and commits in your Discord server, with download buttons and optional role pings.";
-const BOT_DESCRIPTION_LIMIT = 400; // Discord's limit for an application description
 
-// Shown by /help and in the bot description, in this order.
+// Permissions requested by the "Add to your server" button:
+// View Channels, Send Messages, Embed Links.
+const INVITE_PERMISSIONS = (
+  PermissionFlagsBits.ViewChannel
+  | PermissionFlagsBits.SendMessages
+  | PermissionFlagsBits.EmbedLinks
+).toString();
+
+// Shown by /help, in this order.
 const COMMAND_HELP = [
   ["help", "Show this help"],
   ["channel set", "Choose the announcement channel"],
+  ["channel show", "Show the announcement channel"],
   ["repo add", "Start watching a repository (releases, tags or commits)"],
   ["repo settings", "Change a repository's channel, ping role, pre-releases or watch mode"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
   ["announce", "Post a release now (latest or a specific version)"],
   ["status", "See when repositories were last checked and any errors"],
-  ["channel show", "Show the announcement channel"],
 ];
 
 /**
@@ -163,32 +177,31 @@ function commandMention(path, commandIds = {}) {
   return id ? `</${path}:${id}>` : `/${path}`;
 }
 
-/** The text for the bot's profile description, kept within Discord's 400 characters. */
-function buildBotDescription(commandIds = {}) {
-  let description = `${BOT_SUMMARY}\n\nCommands:`;
-  for (const [path] of COMMAND_HELP) {
-    const next = `${description} ${commandMention(path, commandIds)}`;
-    if (next.length > BOT_DESCRIPTION_LIMIT) {
-      break;
-    }
-    description = next;
-  }
-  return description;
+function inviteUrl(clientId) {
+  const url = new URL("https://discord.com/oauth2/authorize");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("permissions", INVITE_PERMISSIONS);
+  url.searchParams.set("scope", "bot applications.commands");
+  return url.toString();
 }
 
-function buildHelpEmbed(commandIds = {}) {
-  return {
-    color: 0x0969da,
-    title: "GitHub Releases",
-    description: [
-      BOT_SUMMARY,
-      "",
-      "**Commands:**",
-      ...COMMAND_HELP.map(([path, text]) => `${commandMention(path, commandIds)}: ${text}`),
-      "",
-      "Setup and announcement commands need the **Manage Server** permission.",
-    ].join("\n"),
-  };
+function buildHelpMessage(commandIds = {}, { clientId = null, supportServerUrl = null } = {}) {
+  const buttons = [
+    clientId ? linkButton("Add to your server", inviteUrl(clientId)) : null,
+    supportServerUrl ? linkButton("Join support server", supportServerUrl) : null,
+  ].filter(Boolean);
+  const message = v2Message(0x0969da, [
+    text(`-# Help\n## GitHub Releases\n${BOT_SUMMARY}`),
+    separator(),
+    text([
+      "### Commands",
+      ...COMMAND_HELP.map(([path, description]) => `${commandMention(path, commandIds)}\n-# ${description}`),
+    ].join("\n")),
+    separator(),
+    text("-# Setup and announcement commands need the **Manage Server** permission."),
+    ...(buttons.length ? [{ type: 1, components: buttons }] : []),
+  ]);
+  return { ...message, flags: message.flags | MessageFlags.Ephemeral };
 }
 
 function normalizeRepository(input) {
@@ -315,6 +328,8 @@ function createCommandHandler({
   github,
   getPollerStatus = () => null,
   getCommandIds = () => ({}),
+  clientId = null,
+  supportServerUrl = null,
   pollIntervalSeconds = 300,
   hasGithubToken = false,
 }) {
@@ -631,7 +646,7 @@ function createCommandHandler({
       return;
     }
     if (interaction.commandName === "help") {
-      await interaction.reply({ embeds: [buildHelpEmbed(getCommandIds())], ephemeral: true });
+      await interaction.reply(buildHelpMessage(getCommandIds(), { clientId, supportServerUrl }));
       return;
     }
     if (!["repo", "channel", "announce", "status"].includes(interaction.commandName)) {
@@ -656,8 +671,8 @@ function createCommandHandler({
 }
 
 module.exports = {
-  buildBotDescription,
-  buildHelpEmbed,
+  buildHelpMessage,
+  inviteUrl,
   commandMention,
   commands,
   createCommandHandler,

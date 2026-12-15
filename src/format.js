@@ -1,4 +1,3 @@
-const MAX_DESCRIPTION_LENGTH = 4096;
 const MAX_BUTTON_LABEL = 80;
 const MAX_BUTTON_URL = 512;
 const MAX_ASSET_BUTTONS = 9; // 2 rows of 5 buttons, minus "View on GitHub"
@@ -16,11 +15,6 @@ function truncate(text, maximum) {
     return text;
   }
   return `${text.slice(0, maximum - 1)}…`;
-}
-
-function timestamp(isoDate) {
-  const time = Date.parse(isoDate ?? "");
-  return Number.isNaN(time) ? "Unknown" : `<t:${Math.floor(time / 1000)}:F>`;
 }
 
 function linkButton(label, url) {
@@ -96,55 +90,72 @@ function toRows(buttons) {
   return rows;
 }
 
-/** Adds an optional role ping while blocking any other mentions. */
-function withPing(message, pingRoleId) {
-  if (!pingRoleId) {
-    return { ...message, allowedMentions: { parse: [] } };
+// Discord "Components V2" layout: one container with text blocks, a divider
+// and buttons, instead of a classic embed.
+const IS_COMPONENTS_V2 = 1 << 15;
+const MAX_TEXT_LENGTH = 4000; // Discord's total for all text in one message
+const MAX_NOTES_LENGTH = 3000;
+
+function text(content) {
+  return { type: 10, content };
+}
+
+function separator() {
+  return { type: 14, divider: true, spacing: 1 };
+}
+
+/**
+ * Wraps the container's parts into a Components V2 message. A role ping is
+ * placed above the container; all other mentions are blocked.
+ */
+function v2Message(accentColor, parts, pingRoleId = null) {
+  const components = [];
+  if (pingRoleId) {
+    components.push(text(`<@&${pingRoleId}>`));
   }
+  components.push({ type: 17, accent_color: accentColor, components: parts.filter(Boolean) });
   return {
-    ...message,
-    content: `<@&${pingRoleId}>`,
-    allowedMentions: { parse: [], roles: [pingRoleId] },
+    flags: IS_COMPONENTS_V2,
+    components,
+    allowedMentions: pingRoleId ? { parse: [], roles: [pingRoleId] } : { parse: [] },
   };
 }
 
-function createReleaseEmbed(repository, release) {
-  const notes = release.body?.trim() || "No release notes were provided.";
-  const version = release.tag_name || "Untagged release";
-  const fields = [
-    { name: "Repository", value: repository, inline: true },
-    { name: "Version", value: truncate(version, 1024), inline: true },
-    { name: "Published", value: timestamp(release.published_at || release.created_at), inline: true },
-  ];
+/** Escapes characters that would break a [label](url) link. */
+function linkLabel(label) {
+  return label.replace(/[[\]\\]/g, "\\$&");
+}
 
-  const assets = Array.isArray(release.assets) ? release.assets : [];
-  if (assets.length > MAX_ASSET_BUTTONS) {
-    fields.push({
-      name: "Downloads",
-      value: `${assets.length} files. The first ${MAX_ASSET_BUTTONS} are linked below; see GitHub for the rest.`,
-    });
-  }
-
-  return {
-    color: release.prerelease ? COLORS.prerelease : COLORS.release,
-    title: truncate(`${repository} ${version}${release.prerelease ? " (pre-release)" : ""}`, 256),
-    url: release.html_url,
-    description: truncate(notes, MAX_DESCRIPTION_LENGTH),
-    fields,
-    footer: { text: "GitHub Releases" },
-  };
+function relative(isoDate) {
+  const time = Date.parse(isoDate ?? "");
+  return Number.isNaN(time) ? null : `<t:${Math.floor(time / 1000)}:R>`;
 }
 
 function createReleaseMessage(repository, release, { pingRoleId = null } = {}) {
+  const version = release.tag_name || "Untagged release";
+  const title = truncate(`${repository} ${version}`, 200);
+  const notes = release.body?.trim() || "No release notes were provided.";
+  const published = relative(release.published_at || release.created_at);
   const assets = sortAssets(Array.isArray(release.assets) ? release.assets : []);
+
+  const details = [
+    release.prerelease ? "Pre-release" : "New release",
+    published ? `published ${published}` : null,
+    assets.length > MAX_ASSET_BUTTONS ? `${assets.length} files, first ${MAX_ASSET_BUTTONS} below` : null,
+  ].filter(Boolean).join(" · ");
+
+  const heading = release.html_url ? `## [${linkLabel(title)}](${release.html_url})` : `## ${title}`;
   const buttons = [
     linkButton("View on GitHub", release.html_url),
     ...assets.slice(0, MAX_ASSET_BUTTONS).map(assetButton),
   ];
-  return withPing({
-    embeds: [createReleaseEmbed(repository, release)],
-    components: toRows(buttons),
-  }, pingRoleId);
+
+  return v2Message(release.prerelease ? COLORS.prerelease : COLORS.release, [
+    text(`-# ${repository}\n${heading}\n-# ${details}`),
+    separator(),
+    text(truncate(notes, MAX_NOTES_LENGTH)),
+    ...toRows(buttons),
+  ], pingRoleId);
 }
 
 function createTagMessage(repository, tag, { pingRoleId = null } = {}) {
@@ -152,24 +163,15 @@ function createTagMessage(repository, tag, { pingRoleId = null } = {}) {
   const encoded = encodeURIComponent(name);
   const treeUrl = `https://github.com/${repository}/tree/${encoded}`;
   const sha = tag.commit?.sha;
-  return withPing({
-    embeds: [{
-      color: COLORS.tag,
-      title: truncate(`${repository} ${name}`, 256),
-      url: treeUrl,
-      description: `New tag **${truncate(name, 200)}** was pushed.`,
-      fields: [
-        { name: "Repository", value: repository, inline: true },
-        { name: "Tag", value: truncate(name, 1024), inline: true },
-        ...(sha ? [{ name: "Commit", value: `[\`${sha.slice(0, 7)}\`](https://github.com/${repository}/commit/${sha})`, inline: true }] : []),
-      ],
-      footer: { text: "GitHub Tags" },
-    }],
-    components: toRows([
+  const commit = sha ? ` · commit [\`${sha.slice(0, 7)}\`](https://github.com/${repository}/commit/${sha})` : "";
+
+  return v2Message(COLORS.tag, [
+    text(`-# ${repository}\n## [${linkLabel(truncate(`${repository} ${name}`, 200))}](${treeUrl})\n-# New tag${commit}`),
+    ...toRows([
       linkButton("View on GitHub", treeUrl),
       linkButton("Source code (.zip)", `https://github.com/${repository}/archive/refs/tags/${encoded}.zip`),
     ]),
-  }, pingRoleId);
+  ], pingRoleId);
 }
 
 /**
@@ -185,7 +187,7 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
     return `[\`${commit.sha.slice(0, 7)}\`](${commit.html_url}) ${truncate(message, 100)} — ${truncate(author, 40)}`;
   });
   if (count > MAX_COMMIT_LINES) {
-    lines.push(`…and ${count - MAX_COMMIT_LINES}${incomplete ? "+" : ""} more`);
+    lines.push(`-# …and ${count - MAX_COMMIT_LINES}${incomplete ? "+" : ""} more`);
   }
 
   const newest = commits[0];
@@ -193,25 +195,43 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
   const compareUrl = previousSha && !incomplete
     ? `https://github.com/${repository}/compare/${previousSha}...${newest.sha}`
     : null;
+  const title = truncate(`${count}${incomplete ? "+" : ""} new commit${count === 1 ? "" : "s"} on ${branchLabel}`, 200);
+  const when = relative(newest.commit?.committer?.date);
 
-  return withPing({
-    embeds: [{
-      color: COLORS.commits,
-      title: truncate(`${repository}: ${count}${incomplete ? "+" : ""} new commit${count === 1 ? "" : "s"} on ${branchLabel}`, 256),
-      url: compareUrl ?? newest.html_url,
-      description: truncate(lines.join("\n"), MAX_DESCRIPTION_LENGTH),
-      footer: { text: "GitHub Commits" },
-      timestamp: newest.commit?.committer?.date ?? undefined,
-    }],
-    components: toRows([
+  return v2Message(COLORS.commits, [
+    text(`-# ${repository}\n## [${linkLabel(title)}](${compareUrl ?? newest.html_url})${when ? `\n-# Latest ${when}` : ""}`),
+    separator(),
+    text(truncate(lines.join("\n"), MAX_NOTES_LENGTH)),
+    ...toRows([
       compareUrl ? linkButton("Compare changes", compareUrl) : null,
       linkButton("Latest commit", newest.html_url),
     ]),
-  }, pingRoleId);
+  ], pingRoleId);
+}
+
+/** All text in a Components V2 message, for tests and length checks. */
+function messageText(message) {
+  const parts = [];
+  const walk = (components) => {
+    for (const component of components ?? []) {
+      if (component.type === 10) {
+        parts.push(component.content);
+      }
+      walk(component.components);
+    }
+  };
+  walk(message.components);
+  return parts.join("\n");
 }
 
 module.exports = {
-  createReleaseEmbed,
+  IS_COMPONENTS_V2,
+  MAX_TEXT_LENGTH,
+  linkButton,
+  messageText,
+  separator,
+  text,
+  v2Message,
   createReleaseMessage,
   createTagMessage,
   createCommitsMessage,

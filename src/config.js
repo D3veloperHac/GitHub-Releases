@@ -21,11 +21,23 @@ function positiveInteger(name, fallback, minimum, maximum) {
   return value;
 }
 
+function optionalDiscordInvite(name) {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    return null;
+  }
+  if (!/^https:\/\/(discord\.gg|(www\.)?discord\.com\/invite)\/[A-Za-z0-9-]+\/?$/.test(value)) {
+    throw new Error(`${name} must be a Discord invite link, such as https://discord.gg/abc123.`);
+  }
+  return value;
+}
+
 module.exports = {
   discordToken: required("DISCORD_TOKEN"),
   discordClientId: required("DISCORD_CLIENT_ID"),
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
+  supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),
   databasePath: process.env.DATABASE_PATH?.trim() || "./data/releases.db",
 };

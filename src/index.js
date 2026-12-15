@@ -8,7 +8,7 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { buildBotDescription, commands, createCommandHandler } = require("./commands");
+const { commands, createCommandHandler } = require("./commands");
 const { createPoller } = require("./poller");
 
 async function main() {
@@ -23,6 +23,8 @@ async function main() {
     github,
     getPollerStatus: () => poller?.status() ?? null,
     getCommandIds: () => commandIds,
+    clientId: config.discordClientId,
+    supportServerUrl: config.supportServerUrl,
     pollIntervalSeconds: config.pollIntervalSeconds,
     hasGithubToken: Boolean(config.githubToken),
   });
@@ -86,14 +88,6 @@ async function main() {
       await shutdown(1);
       return;
     }
-
-    console.info([
-      "Bot description with clickable commands (paste it into the Discord Developer Portal,",
-      "General Information > Description):",
-      "----",
-      buildBotDescription(commandIds),
-      "----",
-    ].join("\n"));
 
     poller = createPoller({ client, store, github });
     void poller.poll();

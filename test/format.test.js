@@ -1,37 +1,51 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createReleaseEmbed } = require("../src/format");
+const { IS_COMPONENTS_V2, MAX_TEXT_LENGTH, createReleaseMessage, messageText } = require("../src/format");
 const { formatRepositoryPages, normalizeRepository } = require("../src/commands");
 const { createPoller } = require("../src/poller");
 
-test("release embed includes repository, version, date, notes, and direct URL", () => {
-  const embed = createReleaseEmbed("octocat/hello-world", {
+function container(message) {
+  return message.components.find((component) => component.type === 17);
+}
+
+test("release message uses a Components V2 container with heading, notes, and link", () => {
+  const message = createReleaseMessage("octocat/hello-world", {
     tag_name: "v2.1.0",
     body: "Bug fixes and improvements.",
     published_at: "2026-01-02T03:04:05Z",
     html_url: "https://github.com/octocat/hello-world/releases/tag/v2.1.0",
   });
 
-  assert.equal(embed.title, "octocat/hello-world v2.1.0");
-  assert.equal(embed.url, "https://github.com/octocat/hello-world/releases/tag/v2.1.0");
-  assert.equal(embed.description, "Bug fixes and improvements.");
-  assert.deepEqual(embed.fields.map(({ name }) => name), ["Repository", "Version", "Published"]);
-  assert.equal(embed.fields[1].value, "v2.1.0");
-  assert.match(embed.fields[2].value, /^<t:\d+:F>$/);
+  assert.equal(message.flags, IS_COMPONENTS_V2);
+  assert.equal(message.content, undefined);
+  assert.equal(message.embeds, undefined);
+  const box = container(message);
+  assert.equal(box.accent_color, 0x2da44e);
+  assert.deepEqual(box.components.map((component) => component.type), [10, 14, 10, 1]);
+  assert.equal(box.components[0].content, [
+    "-# octocat/hello-world",
+    "## [octocat/hello-world v2.1.0](https://github.com/octocat/hello-world/releases/tag/v2.1.0)",
+    "-# New release · published <t:1767323045:R>",
+  ].join("\n"));
+  assert.equal(box.components[2].content, "Bug fixes and improvements.");
 });
 
-test("release embed supplies fallback notes and bounds long content", () => {
-  const embed = createReleaseEmbed("owner/repo", {
+test("release message supplies fallback notes, marks pre-releases, and stays under Discord's text limit", () => {
+  const long = createReleaseMessage("owner/repo", {
     tag_name: "v1",
     body: "x".repeat(5000),
+    prerelease: true,
     html_url: "https://github.com/owner/repo/releases/tag/v1",
   });
+  assert.equal(container(long).components[2].content.length, 3000);
+  assert.ok(messageText(long).length <= MAX_TEXT_LENGTH);
+  assert.match(messageText(long), /-# Pre-release/);
+  assert.equal(container(long).accent_color, 0xd29922);
 
-  assert.equal(embed.description.length, 4096);
-  assert.equal(createReleaseEmbed("owner/repo", {
+  assert.equal(container(createReleaseMessage("owner/repo", {
     tag_name: "v1",
     html_url: "https://github.com/owner/repo/releases/tag/v1",
-  }).description, "No release notes were provided.");
+  })).components[2].content, "No release notes were provided.");
 });
 
 test("repository names are validated and surrounding whitespace is removed", () => {

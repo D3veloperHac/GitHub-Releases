@@ -8,7 +8,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 - Watch each repository's **releases**, **tags**, or **commits** on a branch.
 - Per-repository options: skip pre-releases, ping a role, and post to a different channel.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
-- New releases include the repository, tag/version, release notes, publication date, a "View on GitHub" button, and download buttons for release files.
+- Announcements use Discord's newer message layout (Components V2): a colored container with the repository, a linked title, release notes, a "View on GitHub" button, and download buttons for release files.
 - `/announce` posts a release on demand; `/status` shows when each repository was last checked and any errors.
 - Existing latest releases are recorded when a repository is added, so setup does not announce old releases.
 - Uses a persistent SQLite database, disables unsolicited Discord mentions in release notes, and reports repository/API errors without stopping checks for other repositories.
@@ -23,7 +23,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `DISCORD_GUILD_ID`, `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh
@@ -44,7 +44,7 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/repo remove repository:owner/name` | Stop monitoring a repository |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
-| `/help` | Show what the bot does and its commands (clickable). Anyone can use it |
+| `/help` | Show what the bot does, its commands (clickable), and buttons to add the bot or join the support server. Anyone can use it |
 | `/status` | Show check timing, GitHub token status, and each repository's last check and error |
 
 Options:
@@ -56,9 +56,7 @@ Options:
 - `prereleases`: set to `False` to skip pre-releases such as betas. Drafts are never announced.
 - `reset`: clear the per-repository channel or ping role.
 
-Configuration commands require the Discord **Manage Server** permission.
-
-At startup the bot logs a ready-made profile description listing its commands as clickable mentions. Paste it into the Developer Portal under **General Information > Description**. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
+Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
 
 ## Docker
 

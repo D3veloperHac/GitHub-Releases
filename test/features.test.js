@@ -3,7 +3,33 @@ const assert = require("node:assert/strict");
 const { ChannelType } = require("discord.js");
 const { openDatabase, createStore } = require("../src/database");
 const { createPoller } = require("../src/poller");
-const { createReleaseMessage, createTagMessage, createCommitsMessage } = require("../src/format");
+const { createReleaseMessage, createTagMessage, createCommitsMessage, messageText } = require("../src/format");
+
+/** Every button in a message, wherever it is nested. */
+function buttonsOf(message) {
+  const found = [];
+  const walk = (components) => {
+    for (const component of components ?? []) {
+      if (component.type === 2) {
+        found.push(component);
+      }
+      walk(component.components);
+    }
+  };
+  walk(message.components);
+  return found;
+}
+
+/** Action rows inside the message's container. */
+function rowsOf(message) {
+  return message.components.find((component) => component.type === 17).components.filter((component) => component.type === 1);
+}
+
+/** The linked heading of an announcement: [title](url). */
+function headingOf(message) {
+  const match = messageText(message).match(/^## \[(.+)\]\((.+)\)$/m);
+  return match ? { title: match[1], url: match[2] } : null;
+}
 const { commands, createCommandHandler, normalizeBranch } = require("../src/commands");
 
 const quiet = { info() {}, error() {} };
@@ -50,7 +76,7 @@ test("pre-releases and drafts are skipped when disabled, but the checkpoint stil
   await poller.poll();
   await poller.poll();
 
-  assert.deepEqual(channel.sent.map((message) => message.embeds[0].title), ["o/r v2"]);
+  assert.deepEqual(channel.sent.map((message) => headingOf(message).title), ["o/r v2"]);
   assert.equal(store.getSubscription("g", "o/r").last_release_id, 4);
   assert.equal(store.getSubscription("g", "o/r").last_error, null);
   assert.ok(store.getSubscription("g", "o/r").last_checked_at > 0);
@@ -58,7 +84,8 @@ test("pre-releases and drafts are skipped when disabled, but the checkpoint stil
 
 test("role pings mention only the chosen role", () => {
   const message = createReleaseMessage("o/r", { tag_name: "v1", html_url: "https://github.com/o/r/releases/1", body: "@everyone" }, { pingRoleId: "123" });
-  assert.equal(message.content, "<@&123>");
+  assert.deepEqual(message.components[0], { type: 10, content: "<@&123>" });
+  assert.equal(message.components[1].type, 17);
   assert.deepEqual(message.allowedMentions, { parse: [], roles: ["123"] });
   assert.deepEqual(createReleaseMessage("o/r", { tag_name: "v1" }).allowedMentions, { parse: [] });
 });
@@ -69,13 +96,13 @@ test("release messages get a GitHub button and download buttons for assets", () 
     browser_download_url: `https://github.com/o/r/releases/download/v1/file-${index}.zip`,
   }));
   const message = createReleaseMessage("o/r", { tag_name: "v1", html_url: "https://github.com/o/r/releases/tag/v1", assets });
-  const buttons = message.components.flatMap((row) => row.components);
-  assert.equal(message.components.length, 2);
-  assert.ok(message.components.every((row) => row.components.length <= 5));
+  const buttons = buttonsOf(message);
+  assert.equal(rowsOf(message).length, 2);
+  assert.ok(rowsOf(message).every((row) => row.components.length <= 5));
   assert.equal(buttons[0].label, "View on GitHub");
   assert.equal(buttons.length, 10);
   assert.ok(buttons.every((button) => button.style === 5 && button.url.startsWith("https://")));
-  assert.match(message.embeds[0].fields.at(-1).value, /12 files/);
+  assert.match(messageText(message), /12 files, first 9 below/);
 });
 
 test("announcement channels publish each post", async () => {
@@ -117,8 +144,8 @@ test("new tags are announced once, oldest first", async () => {
   tags = [{ name: "v3" }, { name: "v2" }, ...tags];
   await poller.poll();
   await poller.poll();
-  assert.deepEqual(channel.sent.map((message) => message.embeds[0].title), ["o/r v2", "o/r v3"]);
-  assert.equal(channel.sent[0].components[0].components[1].url, "https://github.com/o/r/archive/refs/tags/v2.zip");
+  assert.deepEqual(channel.sent.map((message) => headingOf(message).title), ["o/r v2", "o/r v3"]);
+  assert.equal(buttonsOf(channel.sent[0])[1].url, "https://github.com/o/r/archive/refs/tags/v2.zip");
 });
 
 test("new commits are summarised in one message with a compare link", async () => {
@@ -138,11 +165,12 @@ test("new commits are summarised in one message with a compare link", async () =
   await poller.poll();
   await poller.poll();
   assert.equal(channel.sent.length, 1);
-  const embed = channel.sent[0].embeds[0];
-  assert.equal(embed.title, "o/r: 2 new commits on dev");
-  assert.match(embed.description, /third — Ada/);
-  assert.doesNotMatch(embed.description, /body/);
-  assert.equal(embed.url, `https://github.com/o/r/compare/${"a".repeat(40)}...${"c".repeat(40)}`);
+  const heading = headingOf(channel.sent[0]);
+  assert.equal(heading.title, "2 new commits on dev");
+  assert.match(messageText(channel.sent[0]), /^-# o\/r$/m);
+  assert.match(messageText(channel.sent[0]), /third — Ada/);
+  assert.doesNotMatch(messageText(channel.sent[0]), /body/);
+  assert.equal(heading.url, `https://github.com/o/r/compare/${"a".repeat(40)}...${"c".repeat(40)}`);
   assert.equal(store.getSubscription("g", "o/r").checkpoint, "c".repeat(40));
 });
 
@@ -156,12 +184,12 @@ test("errors are recorded for /status", async () => {
 
 test("tag and commit message builders handle edge cases", () => {
   const tag = createTagMessage("o/r", { name: "release/1.0" });
-  assert.match(tag.embeds[0].url, /tree\/release%2F1\.0$/);
+  assert.match(headingOf(tag).url, /tree\/release%2F1\.0$/);
   const many = Array.from({ length: 15 }, (_, index) => ({ sha: String(index).padStart(40, "0"), html_url: `https://github.com/o/r/commit/${index}`, commit: { message: `m${index}` } }));
   const summary = createCommitsMessage("o/r", null, many, { incomplete: true });
-  assert.equal(summary.embeds[0].title, "o/r: 15+ new commits on default branch");
-  assert.match(summary.embeds[0].description, /…and 5\+ more/);
-  assert.equal(summary.components[0].components.length, 1);
+  assert.equal(headingOf(summary).title, "15+ new commits on default branch");
+  assert.match(messageText(summary), /…and 5\+ more/);
+  assert.equal(buttonsOf(summary).length, 1);
 });
 
 test("branch names are validated", () => {
@@ -284,7 +312,7 @@ test("download buttons show the file size, installers first and checksums last",
       asset(`${"x".repeat(90)}.tar.gz`, 5),
     ],
   });
-  const buttons = message.components.flatMap((row) => row.components);
+  const buttons = buttonsOf(message);
   assert.deepEqual(buttons.map((button) => button.label.split(" · ")[0].slice(-7)), [
     " GitHub", "3.1.apk", "tup.exe", ".tar.gz", "tes.pdf", "ums.txt",
   ]);
@@ -297,27 +325,40 @@ test("download buttons show the file size, installers first and checksums last",
   assert.ok(buttons.every((button) => !button.label.includes("⬇")));
 });
 
-test("/help lists clickable commands and the bot description fits Discord's limit", async () => {
-  const { buildBotDescription, buildHelpEmbed } = require("../src/commands");
+test("/help uses the new layout with clickable commands and invite buttons", async () => {
+  const { buildHelpMessage, inviteUrl } = require("../src/commands");
   const ids = { help: "1".repeat(19), repo: "2".repeat(19), channel: "3".repeat(19), announce: "4".repeat(19), status: "5".repeat(19) };
 
-  const description = buildBotDescription(ids);
-  assert.ok(description.length <= 400, `description is ${description.length} characters`);
-  assert.match(description, /Commands: <\/help:1{19}> <\/channel set:3{19}> <\/repo add:2{19}>/);
-  assert.match(buildBotDescription({}), /Commands: \/help \/channel set \/repo add/);
+  const message = buildHelpMessage(ids, { clientId: "999", supportServerUrl: "https://discord.gg/abc123" });
+  assert.equal(message.flags, (1 << 15) | (1 << 6)); // Components V2 + ephemeral
+  assert.match(messageText(message), /<\/repo settings:2{19}>\n-# Change/);
+  assert.match(messageText(message), /<\/status:5{19}>/);
+  assert.match(messageText(message), /<\/channel show:3{19}>/);
+  const buttons = buttonsOf(message);
+  assert.deepEqual(buttons.map((button) => button.label), ["Add to your server", "Join support server"]);
+  assert.equal(buttons[0].url, inviteUrl("999"));
+  const invite = new URL(buttons[0].url);
+  assert.equal(invite.searchParams.get("client_id"), "999");
+  assert.equal(invite.searchParams.get("scope"), "bot applications.commands");
+  assert.equal(invite.searchParams.get("permissions"), String(1024 + 2048 + 16384));
+  assert.equal(buttons[1].url, "https://discord.gg/abc123");
 
-  const embed = buildHelpEmbed(ids);
-  assert.match(embed.description, /<\/repo settings:2{19}>: Change/);
-  assert.match(embed.description, /<\/status:5{19}>/);
+  assert.deepEqual(buttonsOf(buildHelpMessage(ids, { clientId: "999" })).map((button) => button.label), ["Add to your server"]);
+  assert.match(messageText(buildHelpMessage({})), /^\/help$/m);
 
   const replies = [];
-  const handle = createCommandHandler({ store: createStore(openDatabase(":memory:")), github: {}, getCommandIds: () => ids });
+  const handle = createCommandHandler({
+    store: createStore(openDatabase(":memory:")),
+    github: {},
+    getCommandIds: () => ids,
+    clientId: "999",
+  });
   await handle({
     commandName: "help",
     inGuild: () => false,
     isAutocomplete: () => false,
-    reply: async (message) => replies.push(message),
+    reply: async (reply) => replies.push(reply),
   });
-  assert.equal(replies[0].ephemeral, true);
-  assert.match(replies[0].embeds[0].description, /<\/help:1{19}>/);
+  assert.equal(replies[0].flags & (1 << 6), 1 << 6);
+  assert.match(messageText(replies[0]), /<\/help:1{19}>/);
 });
