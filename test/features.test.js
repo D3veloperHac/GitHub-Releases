@@ -33,7 +33,7 @@ function setup({ channel = fakeChannel(), github = {} } = {}) {
 
 test("all slash commands build valid Discord payloads", () => {
   const names = commands.map((command) => command.toJSON().name);
-  assert.deepEqual(names, ["repo", "channel", "announce", "status"]);
+  assert.deepEqual(names, ["repo", "channel", "announce", "status", "help"]);
 });
 
 test("pre-releases and drafts are skipped when disabled, but the checkpoint still advances", async () => {
@@ -295,4 +295,29 @@ test("download buttons show the file size, installers first and checksums last",
   assert.ok(buttons[3].label.length <= 80);
   assert.match(buttons[3].label, /…\.tar\.gz · 5 B$/);
   assert.ok(buttons.every((button) => !button.label.includes("⬇")));
+});
+
+test("/help lists clickable commands and the bot description fits Discord's limit", async () => {
+  const { buildBotDescription, buildHelpEmbed } = require("../src/commands");
+  const ids = { help: "1".repeat(19), repo: "2".repeat(19), channel: "3".repeat(19), announce: "4".repeat(19), status: "5".repeat(19) };
+
+  const description = buildBotDescription(ids);
+  assert.ok(description.length <= 400, `description is ${description.length} characters`);
+  assert.match(description, /Commands: <\/help:1{19}> <\/channel set:3{19}> <\/repo add:2{19}>/);
+  assert.match(buildBotDescription({}), /Commands: \/help \/channel set \/repo add/);
+
+  const embed = buildHelpEmbed(ids);
+  assert.match(embed.description, /<\/repo settings:2{19}>: Change/);
+  assert.match(embed.description, /<\/status:5{19}>/);
+
+  const replies = [];
+  const handle = createCommandHandler({ store: createStore(openDatabase(":memory:")), github: {}, getCommandIds: () => ids });
+  await handle({
+    commandName: "help",
+    inGuild: () => false,
+    isAutocomplete: () => false,
+    reply: async (message) => replies.push(message),
+  });
+  assert.equal(replies[0].ephemeral, true);
+  assert.match(replies[0].embeds[0].description, /<\/help:1{19}>/);
 });

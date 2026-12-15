@@ -44,6 +44,7 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/repo remove repository:owner/name` | Stop monitoring a repository |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
+| `/help` | Show what the bot does and its commands (clickable). Anyone can use it |
 | `/status` | Show check timing, GitHub token status, and each repository's last check and error |
 
 Options:
@@ -55,7 +56,9 @@ Options:
 - `prereleases`: set to `False` to skip pre-releases such as betas. Drafts are never announced.
 - `reset`: clear the per-repository channel or ping role.
 
-Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
+Configuration commands require the Discord **Manage Server** permission.
+
+At startup the bot logs a ready-made profile description listing its commands as clickable mentions. Paste it into the Developer Portal under **General Information > Description**. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
 
 ## Docker
 

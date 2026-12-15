@@ -133,7 +133,63 @@ const commands = [
   new SlashCommandBuilder()
     .setName("status")
     .setDescription("Show when repositories were last checked and any errors"),
+  new SlashCommandBuilder()
+    .setName("help")
+    .setDescription("Show what the bot does and its commands"),
 ];
+
+const BOT_SUMMARY = "Announces new GitHub releases, tags and commits in your Discord server, with download buttons and optional role pings.";
+const BOT_DESCRIPTION_LIMIT = 400; // Discord's limit for an application description
+
+// Shown by /help and in the bot description, in this order.
+const COMMAND_HELP = [
+  ["help", "Show this help"],
+  ["channel set", "Choose the announcement channel"],
+  ["repo add", "Start watching a repository (releases, tags or commits)"],
+  ["repo settings", "Change a repository's channel, ping role, pre-releases or watch mode"],
+  ["repo list", "List watched repositories"],
+  ["repo remove", "Stop watching a repository"],
+  ["announce", "Post a release now (latest or a specific version)"],
+  ["status", "See when repositories were last checked and any errors"],
+  ["channel show", "Show the announcement channel"],
+];
+
+/**
+ * A clickable command mention such as </repo add:123>, or plain /repo add when
+ * the command's ID isn't known yet.
+ */
+function commandMention(path, commandIds = {}) {
+  const id = commandIds[path.split(" ")[0]];
+  return id ? `</${path}:${id}>` : `/${path}`;
+}
+
+/** The text for the bot's profile description, kept within Discord's 400 characters. */
+function buildBotDescription(commandIds = {}) {
+  let description = `${BOT_SUMMARY}\n\nCommands:`;
+  for (const [path] of COMMAND_HELP) {
+    const next = `${description} ${commandMention(path, commandIds)}`;
+    if (next.length > BOT_DESCRIPTION_LIMIT) {
+      break;
+    }
+    description = next;
+  }
+  return description;
+}
+
+function buildHelpEmbed(commandIds = {}) {
+  return {
+    color: 0x0969da,
+    title: "GitHub Releases",
+    description: [
+      BOT_SUMMARY,
+      "",
+      "**Commands:**",
+      ...COMMAND_HELP.map(([path, text]) => `${commandMention(path, commandIds)}: ${text}`),
+      "",
+      "Setup and announcement commands need the **Manage Server** permission.",
+    ].join("\n"),
+  };
+}
 
 function normalizeRepository(input) {
   const repository = input.trim();
@@ -254,7 +310,14 @@ function checkPingRole(role, interaction) {
   return [role.id, warning];
 }
 
-function createCommandHandler({ store, github, getPollerStatus = () => null, pollIntervalSeconds = 300, hasGithubToken = false }) {
+function createCommandHandler({
+  store,
+  github,
+  getPollerStatus = () => null,
+  getCommandIds = () => ({}),
+  pollIntervalSeconds = 300,
+  hasGithubToken = false,
+}) {
   async function handleAutocomplete(interaction) {
     if (!interaction.inGuild()) {
       await interaction.respond([]);
@@ -567,6 +630,10 @@ function createCommandHandler({ store, github, getPollerStatus = () => null, pol
       await handleAutocomplete(interaction);
       return;
     }
+    if (interaction.commandName === "help") {
+      await interaction.reply({ embeds: [buildHelpEmbed(getCommandIds())], ephemeral: true });
+      return;
+    }
     if (!["repo", "channel", "announce", "status"].includes(interaction.commandName)) {
       return;
     }
@@ -589,6 +656,9 @@ function createCommandHandler({ store, github, getPollerStatus = () => null, pol
 }
 
 module.exports = {
+  buildBotDescription,
+  buildHelpEmbed,
+  commandMention,
   commands,
   createCommandHandler,
   formatRepositoryPages,

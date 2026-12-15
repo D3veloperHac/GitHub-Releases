@@ -8,7 +8,7 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { commands, createCommandHandler } = require("./commands");
+const { buildBotDescription, commands, createCommandHandler } = require("./commands");
 const { createPoller } = require("./poller");
 
 async function main() {
@@ -17,10 +17,12 @@ async function main() {
   const github = createGitHubClient(config.githubToken);
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   let poller = null;
+  let commandIds = {};
   const handleCommand = createCommandHandler({
     store,
     github,
     getPollerStatus: () => poller?.status() ?? null,
+    getCommandIds: () => commandIds,
     pollIntervalSeconds: config.pollIntervalSeconds,
     hasGithubToken: Boolean(config.githubToken),
   });
@@ -60,7 +62,8 @@ async function main() {
   client.once(Events.ClientReady, async (readyClient) => {
     console.info(`Logged in as ${readyClient.user.tag}.`);
     try {
-      await rest.put(commandRoute, { body: commands.map((command) => command.toJSON()) });
+      const registered = await rest.put(commandRoute, { body: commands.map((command) => command.toJSON()) });
+      commandIds = Object.fromEntries(registered.map((command) => [command.name, command.id]));
       console.info(`Registered slash commands${config.discordGuildId ? " for the configured server" : ""}.`);
       if (config.discordGuildId) {
         // Remove any global copies so commands don't show up twice in this server.
@@ -83,6 +86,14 @@ async function main() {
       await shutdown(1);
       return;
     }
+
+    console.info([
+      "Bot description with clickable commands (paste it into the Discord Developer Portal,",
+      "General Information > Description):",
+      "----",
+      buildBotDescription(commandIds),
+      "----",
+    ].join("\n"));
 
     poller = createPoller({ client, store, github });
     void poller.poll();
