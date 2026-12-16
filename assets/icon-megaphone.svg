@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#5865F2"/>
+  <g fill="#fff">
+    <!-- megaphone body -->
+    <path d="M286 410 Q256 410 256 440 V584 Q256 614 286 614 H356 L604 742 Q656 768 656 712 V312 Q656 256 604 282 L356 410 Z" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>
+    <!-- handle -->
+    <path d="M318 640 H420 L452 760 Q460 792 428 792 H384 Q360 792 352 768 Z" stroke="#fff" stroke-width="24" stroke-linejoin="round"/>
+    <!-- sound waves -->
+    <path d="M724 420 Q768 512 724 604" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round"/>
+    <path d="M790 352 Q868 512 790 672" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round"/>
+  </g>
+</svg>

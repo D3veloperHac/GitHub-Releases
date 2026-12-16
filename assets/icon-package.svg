@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#5865F2"/>
+  <g fill="#fff" stroke="#fff" stroke-linejoin="round">
+    <!-- package box -->
+    <path d="M500 248 L748 372 V676 L500 800 L252 676 V372 Z" stroke-width="48"/>
+  </g>
+  <g fill="none" stroke="#5865F2" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M252 372 L500 496 L748 372"/>
+    <path d="M500 496 V800"/>
+  </g>
+  <!-- new badge -->
+  <circle cx="744" cy="300" r="128" fill="#23A55A" stroke="#5865F2" stroke-width="40"/>
+  <path d="M744 360 V244 M692 292 L744 240 L796 292" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
