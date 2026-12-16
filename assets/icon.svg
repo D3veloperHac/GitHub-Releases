@@ -18,7 +18,8 @@
     </filter>
   </defs>
   <rect width="1024" height="1024" fill="url(#bg)"/>
-  <circle cx="512" cy="540" r="360" fill="#2da44e" opacity="0.10"/>
+  <circle cx="512" cy="512" r="360" fill="#2da44e" opacity="0.10"/>
+  <g transform="translate(-41 -70.5)">
   <!-- Release tag -->
   <g transform="rotate(-45 480 520)" filter="url(#shadow)">
     <path d="M300 410 H640 L790 540 L640 670 H300 Q260 670 260 630 V450 Q260 410 300 410 Z"
@@ -32,5 +33,6 @@
     <circle cx="700" cy="705" r="135" fill="url(#badge)"/>
     <circle cx="700" cy="705" r="135" fill="none" stroke="#0a0d12" stroke-width="22"/>
     <path d="M700 640 L763 707 H724 V770 H676 V707 H637 Z" fill="#ffffff"/>
+  </g>
   </g>
 </svg>
