@@ -200,9 +200,13 @@ test("branch names are validated", () => {
   assert.throws(() => normalizeBranch("a..b"));
 });
 
-function fakeInteraction({ commandName, subcommand = null, options = {}, autocomplete = null }) {
+function fakeInteraction({ commandName, subcommand = null, options = {}, autocomplete = null, menu = ["releases"] }) {
   const replies = [];
+  const menus = [];
   return {
+    id: "i1",
+    user: { id: "u1" },
+    menus,
     commandName,
     guildId: "g",
     replies,
@@ -222,7 +226,23 @@ function fakeInteraction({ commandName, subcommand = null, options = {}, autocom
       getFocused: () => autocomplete,
     },
     async respond(choices) { replies.push(choices); },
-    async reply(message) { this.replied = true; replies.push(message.content); },
+    async reply(message) {
+      this.replied = true;
+      replies.push(message.content);
+      if (message.components) menus.push(message.components);
+      return {
+        resource: {
+          message: {
+            async awaitMessageComponent({ filter }) {
+              if (!menu) throw new Error("time");
+              const selection = { customId: message.components[0].components[0].custom_id, user: { id: "u1" }, values: menu };
+              assert.ok(filter(selection));
+              return { ...selection, async update(update) { replies.push(update.content); } };
+            },
+          },
+        },
+      };
+    },
     async followUp(message) { replies.push(message.content); },
     async deferReply() { this.deferred = true; },
     async editReply(message) { replies.push(typeof message === "string" ? message : message.content); },
@@ -252,7 +272,8 @@ test("commands add, configure, autocomplete and report status", async () => {
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", branch: "main" } });
   await handle(interaction);
-  assert.match(interaction.replies[0], /only applies when `watch` is \*\*Commits\*\*/);
+  assert.match(interaction.replies.at(-1), /only applies when watching \*\*Commits\*\*/);
+  assert.equal(store.getSubscription("g", "o/x"), null);
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", ping_role: { id: "g" } } });
   await handle(interaction);
@@ -535,7 +556,7 @@ test("a repository can watch releases and deployments at the same time", async (
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", environment: "production" } });
   await handle(interaction);
-  assert.match(interaction.replies[0], /`environment` only applies when `watch` is \*\*Deployments\*\*/);
+  assert.match(interaction.replies.at(-1), /`environment` only applies when watching \*\*Deployments\*\*/);
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r", watch: "tags" } });
   await handle(interaction);
@@ -557,4 +578,77 @@ test("a repository can watch releases and deployments at the same time", async (
   await poller.poll();
   await poller.poll();
   assert.deepEqual(channel.sent.map((message) => messageText(message).match(/^## \[(.+?)\]/m)[1]), ["o/r v6", "Deployed to github-pages"]);
+});
+
+test("/repo add can add several watches from the menu", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "c");
+  store.addSubscription("g", "o/r", 1, { watch: "tags", checkpoint: "[]" });
+  const github = {
+    getLatestRelease: async () => ({ id: 7 }),
+    getCommits: async () => [{ sha: "a".repeat(40) }],
+    getDeployments: async () => [],
+    getTags: async () => [],
+  };
+  const handle = createCommandHandler({ store, github });
+
+  let interaction = fakeInteraction({
+    commandName: "repo", subcommand: "add",
+    options: { repository: "o/r", branch: "dev" },
+    menu: ["commits", "releases", "deployments"],
+  });
+  await handle(interaction);
+  const options = interaction.menus[0][0].components[0].options.map((option) => option.value);
+  assert.deepEqual(options, ["releases", "deployments", "commits"]); // tags already exists
+  assert.match(interaction.replies[0], /Already watching: tags/);
+  const result = interaction.replies.at(-1);
+  assert.match(result, /\(releases\)/);
+  assert.match(result, /\(deployments\)/);
+  assert.match(result, /\(commits on `dev`\)/);
+  assert.equal(store.getSubscription("g", "o/r", "commits").branch, "dev");
+  assert.equal(store.getSubscription("g", "o/r", "releases").branch, null);
+  assert.equal(store.getSubscription("g", "o/r", "releases").last_release_id, 7);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /already has every kind of watch/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/y" }, menu: null });
+  await handle(interaction);
+  assert.match(interaction.replies.at(-1), /Nothing was chosen in time/);
+  assert.equal(store.getSubscription("g", "o/y"), null);
+});
+
+test("/announce can post each kind of watch", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "c");
+  store.addSubscription("g", "o/r", 1, { watch: "deployments", environment: "prod", channelId: "d" });
+  const seenEnvironments = [];
+  const github = {
+    getTags: async () => [{ name: "v2" }, { name: "v1" }],
+    getCommits: async () => [{ sha: "b".repeat(40), commit: { message: "Fix", author: { name: "a" } }, html_url: "https://github.com/o/r/commit/b" }],
+    getDeployments: async (repo, environment) => {
+      seenEnvironments.push(environment);
+      return [{ id: 2, environment: "prod" }, { id: 1, environment: "prod" }];
+    },
+    getDeploymentStatuses: async (repo, id) => [{ state: id === 2 ? "failure" : "success", environment_url: "https://x.dev" }],
+  };
+  const handle = createCommandHandler({ store, github });
+
+  let interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "tags", version: "v1" } });
+  await handle(interaction);
+  assert.match(interaction.replies.at(-1), /Announced \*\*o\/r\*\* tag \*\*v1\*\* in <#c>/);
+
+  interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "commits" } });
+  await handle(interaction);
+  assert.match(interaction.replies.at(-1), /latest commit `bbbbbbb`/);
+
+  interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "deployments" } });
+  await handle(interaction);
+  assert.match(interaction.replies.at(-1), /deployment to \*\*prod\*\* in <#d>/);
+  assert.deepEqual(seenEnvironments, ["prod"]);
+
+  interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "commits", version: "v1" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /only applies to \*\*Releases\*\* and \*\*Tags\*\*/);
 });

@@ -9,7 +9,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 - Per-watch options: skip pre-releases, ping a role, and post to a different channel.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
 - Announcements use Discord's newer message layout (Components V2): a colored container with the repository, a linked title, release notes, a "View on GitHub" button, and download buttons for release files.
-- `/announce` posts a release on demand; `/status` shows when each repository was last checked and any errors.
+- `/announce` posts a release, tag, commit or deployment on demand; `/status` shows when each repository was last checked and any errors.
 - Existing latest releases are recorded when a repository is added, so setup does not announce old releases.
 - Uses a persistent SQLite database, disables unsolicited Discord mentions in release notes, and reports repository/API errors without stopping checks for other repositories.
 - Supports public and token-accessible private repositories.
@@ -41,17 +41,17 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | --- | --- |
 | `/channel set channel:#releases` | Set the server's announcement channel |
 | `/channel show` | Show the current announcement channel |
-| `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Begin monitoring a repository |
+| `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Start watching a repository. Leave out `watch` to tick several watches at once from a menu |
 | `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name [watch]` | Stop watching a repository, or just one of its watches |
 | `/repo list` | List this server's monitored repositories and their settings |
-| `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
+| `/announce repository:owner/name [watch] [version] [prereleases] [ping_role]` | Post now. `watch` picks a release (default), tag, the latest commit, or the latest successful deployment. `version` is a release or tag name, or `latest` (the default); `latest` skips pre-releases unless `prereleases` is true |
 | `/help` | Show what the bot does, its commands (clickable), and buttons to add the bot or join the support server. Anyone can use it |
 | `/status` | Show check timing, GitHub token status, and each repository's last check and error |
 
 Options:
 
-- `watch`: `Releases` (default), `Deployments (website updates)`, `Tags`, or `Commits`. Run `/repo add` again with another `watch` to watch more things in the same repository; each watch has its own channel, ping role, and settings. In `/repo settings` and `/repo remove`, `watch` picks which watch to change or remove (`/repo remove` without it removes all of them). Adding a watch, or changing its branch or environment, records the current state as the starting point, so nothing old is announced. Watching both releases and tags announces each version twice.
+- `watch`: `Releases`, `Deployments (website updates)`, `Tags`, or `Commits`. In `/repo add`, leave it out to pick several from a menu (the same channel, ping role and settings apply to each), or run `/repo add` again later to add more; each watch has its own channel, ping role, and settings. In `/repo settings` and `/repo remove`, `watch` picks which watch to change or remove (`/repo remove` without it removes all of them). Adding a watch, or changing its branch or environment, records the current state as the starting point, so nothing old is announced. Watching both releases and tags announces each version twice.
 - `environment`: for a deployments watch, only announce deployments to this environment (for example `production` or `github-pages`). Deployments are announced once they succeed; failed deployments, and ones replaced before finishing, are skipped.
 - `branch`: the branch to watch in `Commits` mode (default: the repository's default branch). New commits are posted as one summary per check with a compare link.
 - `channel`: post this repository's announcements in a different channel than the server's default.

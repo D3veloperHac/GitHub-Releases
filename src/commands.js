@@ -5,7 +5,10 @@ const {
   SlashCommandBuilder,
 } = require("discord.js");
 const {
+  createCommitsMessage,
+  createDeploymentMessage,
   createReleaseMessage,
+  createTagMessage,
   linkButton,
   separator,
   text,
@@ -22,6 +25,24 @@ const WATCH_CHOICES = [
 ];
 
 const WATCH_LABELS = Object.fromEntries(WATCH_CHOICES.map((choice) => [choice.value, choice.name]));
+const WATCH_DESCRIPTIONS = {
+  releases: "New GitHub releases, with download buttons",
+  deployments: "Successful deployments, like a website update",
+  tags: "New git tags",
+  commits: "New commits on a branch",
+};
+
+/** Problem with options that don't fit the chosen watches, or null. */
+function checkWatchSettings(watches, { branch, environment }) {
+  if (branch && !watches.includes("commits")) {
+    return "`branch` only applies when watching **Commits**.";
+  }
+  if (environment && !watches.includes("deployments")) {
+    return "`environment` only applies when watching **Deployments**.";
+  }
+  return null;
+}
+
 const WATCH_NAMES = {
   releases: "releases",
   deployments: "deployments",
@@ -87,8 +108,8 @@ const commands = [
     .setDescription("Manage repositories monitored for releases")
     .addSubcommand((subcommand) =>
       addSubscriptionSettingOptions(
-        addRepositoryOption(subcommand.setName("add").setDescription("Start watching a repository (run again to add more watches)")),
-        "What to announce (default: releases). Add a repository again to watch more things",
+        addRepositoryOption(subcommand.setName("add").setDescription("Start watching a repository (releases, deployments, tags, commits)")),
+        "Watch just this (leave empty to pick several from a menu)",
       ),
     )
     .addSubcommand((subcommand) =>
@@ -141,13 +162,19 @@ const commands = [
   addRepositoryOption(
     new SlashCommandBuilder()
       .setName("announce")
-      .setDescription("Post a release announcement now"),
+      .setDescription("Post an announcement now: a release, tag, commit or deployment"),
     { autocomplete: true },
   )
     .addStringOption((option) =>
       option
+        .setName("watch")
+        .setDescription("What to announce (default: releases)")
+        .addChoices(...WATCH_CHOICES),
+    )
+    .addStringOption((option) =>
+      option
         .setName("version")
-        .setDescription("Release tag (for example v1.2.0), or \"latest\" (default)")
+        .setDescription("Release or tag name (for example v1.2.0), or \"latest\" (default)")
         .setMaxLength(100),
     )
     .addBooleanOption((option) =>
@@ -189,7 +216,7 @@ const COMMAND_HELP = [
   ["repo settings", "Change a repository's watch mode, channel, ping role or pre-releases"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
-  ["announce", "Post a release now (latest or a specific version)"],
+  ["announce", "Post a release, tag, commit or deployment now"],
   ["status", "See when repositories were last checked and any errors"],
 ];
 
@@ -395,71 +422,146 @@ function createCommandHandler({
 
   async function handleAdd(interaction, repository) {
     const guildId = interaction.guildId;
-    const watch = interaction.options.getString("watch") ?? "releases";
-    if (!WATCH_TYPES.includes(watch)) {
+    const chosen = interaction.options.getString("watch");
+    if (chosen && !WATCH_TYPES.includes(chosen)) {
       throw new Error("Choose what to watch: releases, deployments, tags or commits.");
     }
-    const branch = normalizeBranch(interaction.options.getString("branch"));
-    if (branch && watch !== "commits") {
-      throw new Error("`branch` only applies when `watch` is **Commits**.");
-    }
-    const environment = normalizeEnvironment(interaction.options.getString("environment"));
-    if (environment && watch !== "deployments") {
-      throw new Error("`environment` only applies when `watch` is **Deployments**.");
-    }
-    const channel = interaction.options.getChannel("channel");
-    if (channel) {
-      const problem = checkChannelPermissions(channel, interaction.client.user);
+    const settings = {
+      branch: normalizeBranch(interaction.options.getString("branch")),
+      environment: normalizeEnvironment(interaction.options.getString("environment")),
+      channel: interaction.options.getChannel("channel"),
+      includePrereleases: interaction.options.getBoolean("prereleases") ?? true,
+    };
+    if (settings.channel) {
+      const problem = checkChannelPermissions(settings.channel, interaction.client.user);
       if (problem) {
         throw new Error(problem);
       }
     }
-    const [pingRoleId, warning] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
-    const includePrereleases = interaction.options.getBoolean("prereleases") ?? true;
+    [settings.pingRoleId, settings.warning] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
 
-    if (store.getSubscription(guildId, repository, watch)) {
+    const existing = new Set(store.listRepositorySubscriptions(guildId, repository).map((item) => item.watch));
+    if (chosen) {
+      const problem = checkWatchSettings([chosen], settings);
+      if (problem) {
+        throw new Error(problem);
+      }
+      if (existing.has(chosen)) {
+        await interaction.reply({
+          content: `**${repository}** already has a **${WATCH_NAMES[chosen]}** watch. Use \`/repo settings\` to change it.`,
+          ephemeral: true,
+        });
+        return;
+      }
+      await interaction.deferReply({ ephemeral: true });
+      await addWatches(interaction, repository, [chosen], settings);
+      return;
+    }
+
+    const available = WATCH_TYPES.filter((watch) => !existing.has(watch));
+    if (available.length === 0) {
       await interaction.reply({
-        content: `**${repository}** already has a **${WATCH_NAMES[watch] ?? watch}** watch. Use \`/repo settings\` to change it.`,
+        content: `**${repository}** already has every kind of watch. Use \`/repo settings\` to change one.`,
         ephemeral: true,
       });
       return;
     }
-    const otherWatches = store.listRepositorySubscriptions(guildId, repository);
+    const watches = await askForWatches(interaction, repository, available, existing);
+    if (!watches) {
+      return;
+    }
+    const problem = checkWatchSettings(watches, settings);
+    if (problem) {
+      await interaction.editReply({ content: problem, components: [] });
+      return;
+    }
+    await addWatches(interaction, repository, watches, settings);
+  }
 
-    await interaction.deferReply({ ephemeral: true });
+  /** Shows a menu where several watches can be ticked at once. Returns the chosen ones, or null. */
+  async function askForWatches(interaction, repository, available, existing) {
+    const customId = `repo-add:${interaction.id}`;
+    const response = await interaction.reply({
+      content: `What should be announced for **${repository}**? Pick one or more.`
+        + (existing.size > 0 ? `\nAlready watching: ${[...existing].map((watch) => WATCH_NAMES[watch]).join(", ")}.` : ""),
+      components: [{
+        type: 1,
+        components: [{
+          type: 3,
+          custom_id: customId,
+          placeholder: "Choose what to watch",
+          min_values: 1,
+          max_values: available.length,
+          options: available.map((watch) => ({
+            label: WATCH_LABELS[watch],
+            value: watch,
+            description: WATCH_DESCRIPTIONS[watch],
+          })),
+        }],
+      }],
+      ephemeral: true,
+      withResponse: true,
+    });
+    const message = response?.resource?.message ?? response;
+    let selection;
     try {
-      const baseline = await createBaseline(github, { repository, watch, branch, environment });
-      store.addSubscription(guildId, repository, baseline.last_release_id, {
-        watch,
-        branch,
-        environment,
-        channelId: channel?.id ?? null,
-        pingRoleId,
-        includePrereleases,
-        checkpoint: baseline.checkpoint,
+      selection = await message.awaitMessageComponent({
+        filter: (component) => component.customId === customId && component.user.id === interaction.user.id,
+        time: 120_000,
       });
-      const subscription = store.getSubscription(guildId, repository, watch);
-      const lines = [
-        `Now watching **${repository}** (${describeSubscription(subscription)}).`,
-        "Existing activity was recorded as the starting point; only new activity will be announced.",
-      ];
-      if (otherWatches.length > 0) {
-        lines.push(`It also has: ${otherWatches.map((other) => WATCH_NAMES[other.watch] ?? other.watch).join(", ")}.`);
+    } catch {
+      await interaction.editReply({ content: "Nothing was chosen in time, so nothing was added.", components: [] }).catch(() => {});
+      return null;
+    }
+    await selection.update({ content: `Adding ${selection.values.map((watch) => WATCH_NAMES[watch]).join(", ")}…`, components: [] });
+    return selection.values;
+  }
+
+  async function addWatches(interaction, repository, watches, settings) {
+    const guildId = interaction.guildId;
+    const others = store.listRepositorySubscriptions(guildId, repository).map((item) => item.watch);
+    const lines = [];
+    const added = [];
+    for (const watch of WATCH_TYPES.filter((type) => watches.includes(type))) {
+      try {
+        const baseline = await createBaseline(github, {
+          repository,
+          watch,
+          branch: watch === "commits" ? settings.branch : null,
+          environment: watch === "deployments" ? settings.environment : null,
+        });
+        store.addSubscription(guildId, repository, baseline.last_release_id, {
+          watch,
+          branch: watch === "commits" ? settings.branch : null,
+          environment: watch === "deployments" ? settings.environment : null,
+          channelId: settings.channel?.id ?? null,
+          pingRoleId: settings.pingRoleId,
+          includePrereleases: settings.includePrereleases,
+          checkpoint: baseline.checkpoint,
+        });
+        added.push(watch);
+        lines.push(`Now watching **${repository}** (${describeSubscription(store.getSubscription(guildId, repository, watch))}).`);
+      } catch (error) {
+        lines.push(`Couldn't add **${WATCH_NAMES[watch]}** for **${repository}**: ${error.message}`);
       }
-      const watches = new Set([watch, ...otherWatches.map((other) => other.watch)]);
-      if (watches.has("releases") && watches.has("tags")) {
+    }
+    if (added.length > 0) {
+      lines.push("Existing activity was recorded as the starting point; only new activity will be announced.");
+      if (others.length > 0) {
+        lines.push(`It also has: ${others.map((other) => WATCH_NAMES[other] ?? other).join(", ")}.`);
+      }
+      const all = new Set([...added, ...others]);
+      if (all.has("releases") && all.has("tags")) {
         lines.push("Note: every release also has a tag, so with both **releases** and **tags** each version is announced twice.");
       }
-      if (!channel && !store.getChannel(guildId)) {
+      if (!settings.channel && !store.getChannel(guildId)) {
         lines.push("No announcement channel is set yet. Use `/channel set` to choose one.");
       }
-      if (warning) {
-        lines.push(warning);
+      if (settings.warning) {
+        lines.push(settings.warning);
       }
-      await interaction.editReply({ content: lines.join("\n"), allowedMentions: { parse: [] } });
-    } catch (error) {
-      await interaction.editReply(`Couldn't add **${repository}**: ${error.message}`);
     }
+    await interaction.editReply({ content: lines.join("\n"), components: [], allowedMentions: { parse: [] } });
   }
 
   /** The watch a command is about: the one chosen, or the repository's only one. */
@@ -696,11 +798,16 @@ function createCommandHandler({
       await interaction.reply({ content: error.message, ephemeral: true });
       return;
     }
-    const requested = interaction.options.getString("version")?.trim() || "latest";
+    const watch = interaction.options.getString("watch") ?? "releases";
+    const version = interaction.options.getString("version")?.trim() || null;
+    const requested = version && version.toLowerCase() !== "latest" ? version : null;
     const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
+    if (requested && (watch === "commits" || watch === "deployments")) {
+      await interaction.reply({ content: "`version` only applies to **Releases** and **Tags**.", ephemeral: true });
+      return;
+    }
 
-    const subscription = store.getSubscription(interaction.guildId, repository, "releases")
-      ?? store.getSubscription(interaction.guildId, repository);
+    const subscription = store.getSubscription(interaction.guildId, repository, watch);
     const channelId = subscription?.channel_id || store.getChannel(interaction.guildId);
     if (!channelId) {
       await interaction.reply({
@@ -712,28 +819,70 @@ function createCommandHandler({
 
     await interaction.deferReply({ ephemeral: true });
     try {
-      const release = requested.toLowerCase() === "latest"
-        ? await github.getLatestRelease(repository, { includePrereleases })
-        : await github.getReleaseByTag(repository, requested);
-      if (!release) {
-        await interaction.editReply(includePrereleases
-          ? `**${repository}** has no releases yet.`
-          : `**${repository}** has no stable releases. Set \`prereleases: True\` to include pre-releases.`);
+      const built = await buildAnnouncement(repository, watch, {
+        requested, includePrereleases, pingRoleId, subscription,
+      });
+      if (built.error) {
+        await interaction.editReply(built.error);
         return;
       }
-
       const channel = await interaction.client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== "function") {
         await interaction.editReply("The announcement channel is unavailable. Use `/channel set` to choose another.");
         return;
       }
-      await sendAnnouncement(channel, createReleaseMessage(repository, release, { pingRoleId }));
-      await interaction.editReply(
-        `Announced **${repository} ${release.tag_name || "release"}** in <#${channelId}>.`,
-      );
+      await sendAnnouncement(channel, built.message);
+      await interaction.editReply(`Announced **${repository}** ${built.label} in <#${channelId}>.`);
     } catch (error) {
       await interaction.editReply(`Couldn't announce **${repository}**: ${error.message}`);
     }
+  }
+
+  async function buildAnnouncement(repository, watch, { requested, includePrereleases, pingRoleId, subscription }) {
+    if (watch === "tags") {
+      const tags = await github.getTags(repository);
+      const tag = requested ? tags.find((item) => item.name === requested) : tags[0];
+      if (!tag) {
+        return { error: requested ? `**${repository}** has no recent tag called \`${requested}\`.` : `**${repository}** has no tags yet.` };
+      }
+      return { message: createTagMessage(repository, tag, { pingRoleId }), label: `tag **${tag.name}**` };
+    }
+    if (watch === "commits") {
+      const branch = subscription?.branch ?? null;
+      const commits = await github.getCommits(repository, branch);
+      if (commits.length === 0) {
+        return { error: `**${repository}** has no commits${branch ? ` on \`${branch}\`` : ""}.` };
+      }
+      return {
+        message: createCommitsMessage(repository, branch, commits.slice(0, 1), { pingRoleId }),
+        label: `latest commit \`${commits[0].sha.slice(0, 7)}\``,
+      };
+    }
+    if (watch === "deployments") {
+      const environment = subscription?.environment ?? null;
+      const deployments = await github.getDeployments(repository, environment);
+      for (const deployment of deployments.slice(0, 10)) {
+        const [status] = await github.getDeploymentStatuses(repository, deployment.id);
+        if (status?.state === "success") {
+          return {
+            message: createDeploymentMessage(repository, deployment, status, { pingRoleId }),
+            label: `deployment to **${deployment.environment}**`,
+          };
+        }
+      }
+      return { error: `**${repository}** has no recent successful deployments${environment ? ` to \`${environment}\`` : ""}.` };
+    }
+    const release = requested
+      ? await github.getReleaseByTag(repository, requested)
+      : await github.getLatestRelease(repository, { includePrereleases });
+    if (!release) {
+      return {
+        error: includePrereleases || requested
+          ? `**${repository}** has no releases yet.`
+          : `**${repository}** has no stable releases. Set \`prereleases: True\` to include pre-releases.`,
+      };
+    }
+    return { message: createReleaseMessage(repository, release, { pingRoleId }), label: `**${release.tag_name || "release"}**` };
   }
 
   async function handleStatus(interaction) {
