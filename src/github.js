@@ -35,20 +35,55 @@ async function describeForbidden(response, hasToken) {
 }
 
 function createGitHubClient(token) {
-  async function request(repository, url, { notFoundMessage } = {}) {
+  const warnedOrganizations = new Set();
+
+  function send(url, useToken) {
     const headers = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "GitHub-Releases-Discord-Bot",
     };
-    if (token) {
+    if (useToken) {
       headers.Authorization = `Bearer ${token}`;
     }
+    return fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  }
 
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(15000),
-    });
+  /**
+   * True when GitHub refused the token because of an organization's rules
+   * (token lifetime, SAML single sign-on, token type), not a rate limit.
+   */
+  async function refusedByOrganizationPolicy(response) {
+    if (response.status !== 403 || response.headers?.get?.("x-ratelimit-remaining") === "0") {
+      return false;
+    }
+    try {
+      const body = await response.clone().json();
+      return /organization|SAML|single sign-on/i.test(String(body?.message ?? ""));
+    } catch {
+      return false;
+    }
+  }
+
+  async function request(repository, url, { notFoundMessage } = {}) {
+    let response = await send(url, Boolean(token));
+    if (token && await refusedByOrganizationPolicy(response)) {
+      // Public repositories don't need the token, so try again without it.
+      const fallback = await send(url, false);
+      if (fallback.ok) {
+        const organization = repository.split("/")[0].toLowerCase();
+        if (!warnedOrganizations.has(organization)) {
+          warnedOrganizations.add(organization);
+          console.warn(
+            `GitHub refused the GITHUB_TOKEN for ${repository} because of the ${repository.split("/")[0]} organization's rules,`
+            + ` so its public repositories are checked without the token (60 requests an hour).`
+            + ` Fix the token to remove this limit: ${await response.clone().json().then((body) => body.message).catch(() => "")}`,
+          );
+        }
+        response = fallback;
+      }
+    }
+
     if (!response.ok) {
       if (response.status === 404) {
         throw new Error(notFoundMessage ?? `Repository ${repository} was not found or is not accessible.`);

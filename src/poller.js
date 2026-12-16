@@ -100,8 +100,21 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     }
   }
 
+  // The last error logged for each server + repository, so the same error
+  // is logged once instead of on every check.
+  const loggedErrors = new Map();
+
   function record(guildId, repository, error) {
     store.recordCheck?.(guildId, repository, error);
+    const key = `${guildId}:${repository.toLowerCase()}`;
+    const previous = loggedErrors.get(key);
+    if (error && error !== previous) {
+      loggedErrors.set(key, error);
+      logger.error(`Couldn't check ${repository} for server ${guildId}: ${error} (This is logged once until it changes; see /status.)`);
+    } else if (!error && previous) {
+      loggedErrors.delete(key);
+      logger.info(`${repository} for server ${guildId} is working again.`);
+    }
   }
 
   async function pollSubscription(subscription) {
@@ -115,7 +128,6 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     try {
       const channel = await client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== "function") {
-        logger.error(`Configured announcement channel is unavailable for server ${guildId}.`);
         record(guildId, repository, "The announcement channel is unavailable.");
         return;
       }
@@ -130,7 +142,6 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       }
       record(guildId, repository, null);
     } catch (error) {
-      logger.error(`Couldn't check ${repository} for server ${guildId}: ${error.message}`);
       record(guildId, repository, error.message);
     }
   }

@@ -406,3 +406,31 @@ test("removing a server deletes its settings and repositories only", () => {
   assert.equal(store.listSubscriptions("g2").length, 1);
   assert.equal(store.removeGuild("missing"), 0);
 });
+
+test("the same error is logged once, and recovery is logged", async () => {
+  const errors = [];
+  const infos = [];
+  let fail = true;
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  store.addSubscription("g", "o/r", 1);
+  const poller = createPoller({
+    client: { channels: { fetch: async () => fakeChannel() } },
+    store,
+    github: { getNewReleases: async () => { if (fail) throw new Error("refused"); return []; } },
+    logger: { error: (message) => errors.push(message), info: (message) => infos.push(message) },
+  });
+
+  await poller.poll();
+  await poller.poll();
+  await poller.poll();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /Couldn't check o\/r for server g: refused/);
+  assert.equal(store.getSubscription("g", "o/r").last_error, "refused"); // /status still sees it
+
+  fail = false;
+  await poller.poll();
+  await poller.poll();
+  assert.deepEqual(infos, ["o/r for server g is working again."]);
+  assert.equal(store.getSubscription("g", "o/r").last_error, null);
+});

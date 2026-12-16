@@ -58,3 +58,54 @@ test("rate limits and bad tokens get clear error messages", async () => {
     global.fetch = originalFetch;
   }
 });
+
+test("when an organization's rules refuse the token, public repositories are fetched without it", async () => {
+  const originalFetch = global.fetch;
+  const originalWarn = console.warn;
+  const warnings = [];
+  const authHeaders = [];
+  const policy = "The 'Org' organization forbids access via a fine-grained personal access tokens if the token's lifetime is greater than 366 days.";
+  const response = (status, body, headers = {}) => {
+    const make = () => ({
+      ok: status < 400,
+      status,
+      headers: new Headers(headers),
+      json: async () => body,
+      clone: make,
+    });
+    return make();
+  };
+  console.warn = (message) => warnings.push(message);
+  try {
+    global.fetch = async (_url, { headers }) => {
+      authHeaders.push(headers.Authorization ?? null);
+      return headers.Authorization
+        ? response(403, { message: policy }, { "x-ratelimit-remaining": "4990" })
+        : response(200, [{ name: "v1" }]);
+    };
+    const github = createGitHubClient("token");
+    assert.deepEqual(await github.getTags("Org/repo"), [{ name: "v1" }]);
+    assert.deepEqual(await github.getTags("Org/other"), [{ name: "v1" }]);
+    assert.deepEqual(authHeaders, ["Bearer token", null, "Bearer token", null]);
+    assert.equal(warnings.length, 1); // warned once per organization
+    assert.match(warnings[0], /checked without the token/);
+
+    // A private repository fails without the token too: the original reason is reported.
+    global.fetch = async (_url, { headers }) => (headers.Authorization
+      ? response(403, { message: policy }, { "x-ratelimit-remaining": "4990" })
+      : response(404, { message: "Not Found" }));
+    await assert.rejects(createGitHubClient("token").getTags("Org/private"), /organization forbids/);
+
+    // A rate limit is not retried.
+    authHeaders.length = 0;
+    global.fetch = async (_url, { headers }) => {
+      authHeaders.push(headers.Authorization ?? null);
+      return response(403, { message: "API rate limit exceeded for organization" }, { "x-ratelimit-remaining": "0" });
+    };
+    await assert.rejects(createGitHubClient("token").getTags("Org/repo"), /rate limit reached/);
+    assert.deepEqual(authHeaders, ["Bearer token"]);
+  } finally {
+    global.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});
