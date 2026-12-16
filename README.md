@@ -5,7 +5,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Features
 
 - `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
-- Watch each repository's **releases**, **tags**, or **commits** on a branch.
+- Watch each repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **releases + deployments**, **tags**, or **commits** on a branch.
 - Per-repository options: skip pre-releases, ping a role, and post to a different channel.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
 - Announcements use Discord's newer message layout (Components V2): a colored container with the repository, a linked title, release notes, a "View on GitHub" button, and download buttons for release files.
@@ -41,8 +41,8 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | --- | --- |
 | `/channel set channel:#releases` | Set the server's announcement channel |
 | `/channel show` | Show the current announcement channel |
-| `/repo add repository:owner/name [watch] [branch] [channel] [ping_role] [prereleases]` | Begin monitoring a repository |
-| `/repo settings repository:owner/name [watch] [branch] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
+| `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Begin monitoring a repository |
+| `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name` | Stop monitoring a repository |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
@@ -51,7 +51,8 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 
 Options:
 
-- `watch`: `Releases` (default), `Tags`, or `Commits`. Each repository uses one mode. Changing it records the current state as the new starting point, so nothing old is announced.
+- `watch`: `Releases` (default), `Deployments (website updates)`, `Releases + deployments`, `Tags`, or `Commits`. Each repository uses one mode. Changing it records the current state as the new starting point, so nothing old is announced.
+- `environment`: with a deployments mode, only announce deployments to this environment (for example `production` or `github-pages`). Deployments are announced once they succeed; failed deployments, and ones replaced before finishing, are skipped.
 - `branch`: the branch to watch in `Commits` mode (default: the repository's default branch). New commits are posted as one summary per check with a compare link.
 - `channel`: post this repository's announcements in a different channel than the server's default.
 - `ping_role`: a role to ping with each announcement. Other mentions in release notes are always blocked.

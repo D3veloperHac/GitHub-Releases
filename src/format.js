@@ -8,6 +8,7 @@ const COLORS = {
   prerelease: 0xd29922,
   tag: 0x8250df,
   commits: 0x0969da,
+  deployment: 0x1b7c83,
 };
 
 function truncate(text, maximum) {
@@ -209,6 +210,38 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
   ], pingRoleId);
 }
 
+/**
+ * A successful deployment, such as a website going live. `status` is the
+ * deployment's latest status from GitHub.
+ */
+function createDeploymentMessage(repository, deployment, status, { pingRoleId = null } = {}) {
+  const environment = deployment.environment || "an environment";
+  const siteUrl = status.environment_url || null;
+  const logUrl = status.log_url || status.target_url || null;
+  const deploymentsUrl = `https://github.com/${repository}/deployments/${encodeURIComponent(deployment.environment || "")}`;
+  const title = truncate(`Deployed to ${environment}`, 200);
+  const when = relative(status.created_at || deployment.created_at);
+  const sha = deployment.sha ? `\`${deployment.sha.slice(0, 7)}\`` : null;
+  const ref = deployment.ref && deployment.ref !== deployment.sha ? `\`${truncate(deployment.ref, 60)}\`` : null;
+  const details = [
+    "New deployment",
+    when,
+    ref || sha ? `from ${[ref, sha].filter(Boolean).join(" ")}` : null,
+    deployment.creator?.login ? `by ${truncate(deployment.creator.login, 40)}` : null,
+  ].filter(Boolean).join(" · ");
+  const description = (status.description || deployment.description || "").trim();
+
+  return v2Message(COLORS.deployment, [
+    text(`-# ${repository}\n## [${linkLabel(title)}](${siteUrl ?? logUrl ?? deploymentsUrl})\n-# ${details}`),
+    description ? separator() : null,
+    description ? text(truncate(description, 1000)) : null,
+    ...toRows([
+      siteUrl ? linkButton("Visit site", siteUrl) : null,
+      linkButton("View deployment", logUrl ?? deploymentsUrl),
+    ]),
+  ], pingRoleId);
+}
+
 /** All text in a Components V2 message, for tests and length checks. */
 function messageText(message) {
   const parts = [];
@@ -235,4 +268,5 @@ module.exports = {
   createReleaseMessage,
   createTagMessage,
   createCommitsMessage,
+  createDeploymentMessage,
 };

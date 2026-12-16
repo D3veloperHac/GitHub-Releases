@@ -128,6 +128,31 @@ function createGitHubClient(token) {
       return releases.find((release) => !release.prerelease && !release.draft) ?? null;
     },
 
+    /** Recent deployments, newest first, optionally for one environment (for example "production"). */
+    async getDeployments(repository, environment = null) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/deployments`);
+      url.searchParams.set("per_page", "30");
+      if (environment) {
+        url.searchParams.set("environment", environment);
+      }
+      const deployments = await request(repository, url);
+      if (!Array.isArray(deployments)) {
+        throw new Error(`GitHub returned an unexpected deployments response for ${repository}.`);
+      }
+      return deployments;
+    },
+
+    /** A deployment's status updates, newest first. */
+    async getDeploymentStatuses(repository, deploymentId) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/deployments/${encodeURIComponent(deploymentId)}/statuses`);
+      url.searchParams.set("per_page", "10");
+      const statuses = await request(repository, url);
+      if (!Array.isArray(statuses)) {
+        throw new Error(`GitHub returned an unexpected deployment status response for ${repository}.`);
+      }
+      return statuses;
+    },
+
     /** Up to 100 tags, as GitHub lists them (newest-looking names first). */
     async getTags(repository) {
       const url = new URL(`${API_ROOT}/repos/${repository}/tags`);

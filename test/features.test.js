@@ -434,3 +434,103 @@ test("the same error is logged once, and recovery is logged", async () => {
   assert.deepEqual(infos, ["o/r for server g is working again."]);
   assert.equal(store.getSubscription("g", "o/r").last_error, null);
 });
+
+test("successful deployments are announced once; failed, replaced and running ones are handled", async () => {
+  let deployments = [{ id: 10, environment: "production", sha: "a".repeat(40), ref: "main" }];
+  const statuses = {};
+  const requested = [];
+  const github = {
+    getDeployments: async (repository, environment) => { requested.push(environment); return deployments; },
+    getDeploymentStatuses: async (_repository, id) => statuses[id] ?? [],
+  };
+  const { store, poller, channel } = setup({ github });
+  store.addSubscription("g", "o/site", null, {
+    watch: "deployments",
+    environment: "production",
+    checkpoint: JSON.stringify({ last: 10, pending: [] }),
+  });
+
+  await poller.poll();
+  assert.equal(channel.sent.length, 0);
+  assert.equal(requested[0], "production");
+
+  // 11 succeeds, 12 fails, 13 is still running.
+  deployments = [
+    { id: 13, environment: "production", sha: "d".repeat(40), ref: "main" },
+    { id: 12, environment: "production", sha: "c".repeat(40), ref: "main" },
+    { id: 11, environment: "production", sha: "b".repeat(40), ref: "main", creator: { login: "ada" }, created_at: "2026-12-01T00:00:00Z" },
+    ...deployments,
+  ];
+  statuses[11] = [{ state: "success", environment_url: "https://example.com", log_url: "https://github.com/o/site/actions/runs/1", description: "Deployed!" }];
+  statuses[12] = [{ state: "failure" }];
+  statuses[13] = [{ state: "in_progress" }];
+  await poller.poll();
+  assert.equal(channel.sent.length, 1);
+  const text = messageText(channel.sent[0]);
+  assert.match(text, /^## \[Deployed to production\]\(https:\/\/example\.com\)$/m);
+  assert.match(text, /from `main` `bbbbbbb` · by ada/);
+  assert.match(text, /Deployed!/);
+  assert.deepEqual(buttonsOf(channel.sent[0]).map((button) => [button.label, button.url]), [
+    ["Visit site", "https://example.com"],
+    ["View deployment", "https://github.com/o/site/actions/runs/1"],
+  ]);
+  assert.deepEqual(JSON.parse(store.getSubscription("g", "o/site").checkpoint), {
+    last: 13,
+    pending: [{ id: 13, since: JSON.parse(store.getSubscription("g", "o/site").checkpoint).pending[0].since }],
+  });
+
+  // 13 finishes on a later check and is announced then; nothing is repeated.
+  statuses[13] = [{ state: "success", environment_url: "https://example.com" }];
+  await poller.poll();
+  await poller.poll();
+  assert.equal(channel.sent.length, 2);
+  assert.match(messageText(channel.sent[1]), /from `main` `ddddddd`/);
+  assert.deepEqual(JSON.parse(store.getSubscription("g", "o/site").checkpoint).pending, []);
+});
+
+test("releases + deployments watches both, and adding records a starting point for each", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  const github = {
+    getLatestRelease: async () => ({ id: 5 }),
+    getDeployments: async () => [{ id: 40, environment: "github-pages" }],
+  };
+  const handle = createCommandHandler({ store, github });
+
+  let interaction = fakeInteraction({
+    commandName: "repo",
+    subcommand: "add",
+    options: { repository: "o/r", watch: "releases+deployments", environment: "github-pages" },
+  });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Now monitoring \*\*o\/r\*\* \(releases \+ deployments to `github-pages`\)/);
+  const subscription = store.getSubscription("g", "o/r");
+  assert.equal(subscription.last_release_id, 5);
+  assert.deepEqual(JSON.parse(subscription.checkpoint), { last: 40, pending: [] });
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", environment: "production" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /`environment` only applies when `watch` includes \*\*Deployments\*\*/);
+
+  // Switching to releases only clears the environment.
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "releases" } });
+  await handle(interaction);
+  assert.equal(store.getSubscription("g", "o/r").environment, null);
+  assert.equal(store.getSubscription("g", "o/r").watch, "releases");
+
+  // The poller checks both kinds.
+  store.updateSubscription("g", "o/r", { watch: "releases+deployments", checkpoint: JSON.stringify({ last: 40, pending: [] }) });
+  const channel = fakeChannel();
+  const poller = createPoller({
+    client: { channels: { fetch: async () => channel } },
+    store,
+    logger: quiet,
+    github: {
+      getNewReleases: async () => [{ id: 6, tag_name: "v6", html_url: "https://github.com/o/r/releases/6" }],
+      getDeployments: async () => [{ id: 41, environment: "github-pages" }, { id: 40, environment: "github-pages" }],
+      getDeploymentStatuses: async () => [{ state: "success", environment_url: "https://o.github.io/r" }],
+    },
+  });
+  await poller.poll();
+  assert.deepEqual(channel.sent.map((message) => messageText(message).match(/^## \[(.+?)\]/m)[1]), ["o/r v6", "Deployed to github-pages"]);
+});

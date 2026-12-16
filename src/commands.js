@@ -18,7 +18,11 @@ const WATCH_CHOICES = [
   { name: "Releases", value: "releases" },
   { name: "Tags", value: "tags" },
   { name: "Commits", value: "commits" },
+  { name: "Deployments (website updates)", value: "deployments" },
+  { name: "Releases + deployments", value: "releases+deployments" },
 ];
+
+const DEPLOYMENT_WATCHES = new Set(["deployments", "releases+deployments"]);
 
 function addRepositoryOption(builder, { autocomplete = false } = {}) {
   return builder.addStringOption((option) =>
@@ -43,6 +47,12 @@ function addSubscriptionSettingOptions(builder) {
       option
         .setName("branch")
         .setDescription("Branch to watch when watching commits (default: the repository's default branch)")
+        .setMaxLength(100),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("environment")
+        .setDescription("Only announce deployments to this environment, e.g. production or github-pages (default: all)")
         .setMaxLength(100),
     )
     .addChannelOption((option) =>
@@ -145,7 +155,7 @@ const commands = [
     .setDescription("Show what the bot does and its commands"),
 ];
 
-const BOT_SUMMARY = "Announces new GitHub releases, tags and commits in your Discord server, with download buttons and optional role pings.";
+const BOT_SUMMARY = "Announces new GitHub releases, deployments (like website updates), tags and commits in your Discord server, with download buttons and optional role pings.";
 
 // Permissions requested by the "Add to your server" button:
 // View Channels, Send Messages, Embed Links, and Mention @everyone, @here,
@@ -162,8 +172,8 @@ const COMMAND_HELP = [
   ["help", "Show this help"],
   ["channel set", "Choose the announcement channel"],
   ["channel show", "Show the announcement channel"],
-  ["repo add", "Start watching a repository (releases, tags or commits)"],
-  ["repo settings", "Change a repository's channel, ping role, pre-releases or watch mode"],
+  ["repo add", "Start watching a repository (releases, deployments, tags or commits)"],
+  ["repo settings", "Change a repository's watch mode, channel, ping role or pre-releases"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
   ["announce", "Post a release now (latest or a specific version)"],
@@ -225,6 +235,17 @@ function normalizeBranch(input) {
   return branch;
 }
 
+function normalizeEnvironment(input) {
+  const environment = input?.trim();
+  if (!environment) {
+    return null;
+  }
+  if (/[\u0000-\u001f]/.test(environment)) {
+    throw new Error("That isn't a valid environment name.");
+  }
+  return environment;
+}
+
 /** Splits lines into Discord-safe pages with a header on the first page. */
 function paginate(header, lines, emptyMessage) {
   if (lines.length === 0) {
@@ -254,8 +275,15 @@ function formatRepositoryPages(repositories) {
 
 function describeSubscription(subscription) {
   const watch = subscription.watch ?? "releases";
-  const parts = [watch === "commits" ? `commits on ${subscription.branch ? `\`${subscription.branch}\`` : "default branch"}` : watch];
-  if (watch === "releases" && subscription.include_prereleases === false) {
+  let what = watch;
+  if (watch === "commits") {
+    what = `commits on ${subscription.branch ? `\`${subscription.branch}\`` : "default branch"}`;
+  } else if (DEPLOYMENT_WATCHES.has(watch)) {
+    const deployments = `deployments${subscription.environment ? ` to \`${subscription.environment}\`` : ""}`;
+    what = watch === "deployments" ? deployments : `releases + ${deployments}`;
+  }
+  const parts = [what];
+  if ((watch === "releases" || watch === "releases+deployments") && subscription.include_prereleases === false) {
     parts.push("no pre-releases");
   }
   if (subscription.channel_id) {
@@ -361,6 +389,10 @@ function createCommandHandler({
     if (branch && watch !== "commits") {
       throw new Error("`branch` only applies when `watch` is **Commits**.");
     }
+    const environment = normalizeEnvironment(interaction.options.getString("environment"));
+    if (environment && !DEPLOYMENT_WATCHES.has(watch)) {
+      throw new Error("`environment` only applies when `watch` includes **Deployments**.");
+    }
     const channel = interaction.options.getChannel("channel");
     if (channel) {
       const problem = checkChannelPermissions(channel, interaction.client.user);
@@ -381,10 +413,11 @@ function createCommandHandler({
 
     await interaction.deferReply({ ephemeral: true });
     try {
-      const baseline = await createBaseline(github, { repository, watch, branch });
+      const baseline = await createBaseline(github, { repository, watch, branch, environment });
       store.addSubscription(guildId, repository, baseline.last_release_id, {
         watch,
         branch,
+        environment,
         channelId: channel?.id ?? null,
         pingRoleId,
         includePrereleases,
@@ -422,6 +455,7 @@ function createCommandHandler({
     const notes = [];
     const watch = interaction.options.getString("watch");
     const branchInput = interaction.options.getString("branch");
+    const environmentInput = interaction.options.getString("environment");
     const channel = interaction.options.getChannel("channel");
     const role = interaction.options.getRole("ping_role");
     const prereleases = interaction.options.getBoolean("prereleases");
@@ -436,6 +470,15 @@ function createCommandHandler({
     }
     if (branchInput !== null && newWatch !== "commits") {
       throw new Error("`branch` only applies when `watch` is **Commits**.");
+    }
+    let newEnvironment = subscription.environment ?? null;
+    if (environmentInput !== null) {
+      newEnvironment = normalizeEnvironment(environmentInput);
+    } else if (watch && !DEPLOYMENT_WATCHES.has(watch)) {
+      newEnvironment = null;
+    }
+    if (environmentInput !== null && !DEPLOYMENT_WATCHES.has(newWatch)) {
+      throw new Error("`environment` only applies when `watch` includes **Deployments**.");
     }
     if (channel) {
       const problem = checkChannelPermissions(channel, interaction.client.user);
@@ -467,7 +510,9 @@ function createCommandHandler({
       changes.include_prereleases = prereleases;
     }
 
-    const watchChanged = newWatch !== subscription.watch || newBranch !== subscription.branch;
+    const watchChanged = newWatch !== subscription.watch
+      || newBranch !== subscription.branch
+      || newEnvironment !== (subscription.environment ?? null);
     if (Object.keys(changes).length === 0 && !watchChanged) {
       await interaction.reply({
         content: `**${repository}**: ${describeSubscription(subscription)}`,
@@ -480,8 +525,13 @@ function createCommandHandler({
     await interaction.deferReply({ ephemeral: true });
     try {
       if (watchChanged) {
-        const baseline = await createBaseline(github, { repository, watch: newWatch, branch: newBranch });
-        Object.assign(changes, { watch: newWatch, branch: newBranch, ...baseline });
+        const baseline = await createBaseline(github, {
+          repository,
+          watch: newWatch,
+          branch: newBranch,
+          environment: newEnvironment,
+        });
+        Object.assign(changes, { watch: newWatch, branch: newBranch, environment: newEnvironment, ...baseline });
         notes.push("The watch target changed, so the current state was recorded as the new starting point.");
       }
       store.updateSubscription(guildId, repository, changes);

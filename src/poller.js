@@ -1,13 +1,43 @@
 const { ChannelType } = require("discord.js");
-const { createReleaseMessage, createTagMessage, createCommitsMessage } = require("./format");
+const {
+  createCommitsMessage,
+  createDeploymentMessage,
+  createReleaseMessage,
+  createTagMessage,
+} = require("./format");
 
 const MAX_TAGS_PER_CHECK = 10;
+// Deployments still running are re-checked on later checks for up to a day.
+const MAX_PENDING_DEPLOYMENTS = 10;
+const PENDING_DEPLOYMENT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+const FINISHED_DEPLOYMENT_STATES = new Set(["success", "failure", "error", "inactive"]);
+
+function watchesReleases(watch) {
+  return watch === "releases" || watch === "releases+deployments";
+}
+
+function watchesDeployments(watch) {
+  return watch === "deployments" || watch === "releases+deployments";
+}
+
+/** Deployment checkpoint: the newest deployment ID seen, and ones still running. */
+function parseDeploymentCheckpoint(checkpoint) {
+  try {
+    const parsed = JSON.parse(checkpoint ?? "");
+    if (parsed && Number.isSafeInteger(parsed.last)) {
+      return { last: parsed.last, pending: Array.isArray(parsed.pending) ? parsed.pending : [] };
+    }
+  } catch {
+    // Not set yet.
+  }
+  return null;
+}
 
 /**
  * Records where a newly added (or re-configured) subscription starts, so that
  * existing releases, tags or commits are not announced.
  */
-async function createBaseline(github, { repository, watch = "releases", branch = null }) {
+async function createBaseline(github, { repository, watch = "releases", branch = null, environment = null }) {
   if (watch === "tags") {
     const tags = await github.getTags(repository);
     return { last_release_id: null, checkpoint: JSON.stringify(tags.map((tag) => tag.name)) };
@@ -16,8 +46,16 @@ async function createBaseline(github, { repository, watch = "releases", branch =
     const commits = await github.getCommits(repository, branch);
     return { last_release_id: null, checkpoint: commits[0]?.sha ?? null };
   }
-  const latest = await github.getLatestRelease(repository);
-  return { last_release_id: latest?.id ?? null, checkpoint: null };
+  const baseline = { last_release_id: null, checkpoint: null };
+  if (watchesReleases(watch)) {
+    const latest = await github.getLatestRelease(repository);
+    baseline.last_release_id = latest?.id ?? null;
+  }
+  if (watchesDeployments(watch)) {
+    const deployments = await github.getDeployments(repository, environment);
+    baseline.checkpoint = JSON.stringify({ last: deployments[0]?.id ?? 0, pending: [] });
+  }
+  return baseline;
 }
 
 function parseSeenTags(checkpoint) {
@@ -63,6 +101,8 @@ function createSharedGitHub(github) {
     getNewReleases: shared("getNewReleases"),
     getTags: shared("getTags"),
     getCommits: shared("getCommits"),
+    getDeployments: shared("getDeployments"),
+    getDeploymentStatuses: shared("getDeploymentStatuses"),
     requestCount: () => cache.size,
   };
 }
@@ -138,7 +178,12 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       } else if (watch === "commits") {
         await pollCommits(subscription, channel);
       } else {
-        await pollReleases(subscription, channel);
+        if (watchesReleases(watch)) {
+          await pollReleases(subscription, channel);
+        }
+        if (watchesDeployments(watch)) {
+          await pollDeployments(subscription, channel);
+        }
       }
       record(guildId, repository, null);
     } catch (error) {
@@ -187,6 +232,52 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       logger.info(`Announced tag ${repository} ${tag.name} in server ${guildId}.`);
     }
     store.updateCheckpoint(guildId, repository, JSON.stringify(names));
+  }
+
+  /**
+   * Announces deployments once they succeed (for example a website going
+   * live). Deployments that fail, or are replaced before succeeding, are
+   * skipped. Ones still running are checked again on the next check.
+   */
+  async function pollDeployments(subscription, channel) {
+    const { guild_id: guildId, repository, environment } = subscription;
+    const deployments = await github.getDeployments(repository, environment);
+    const state = parseDeploymentCheckpoint(subscription.checkpoint);
+    if (!state) {
+      store.updateCheckpoint(guildId, repository, JSON.stringify({ last: deployments[0]?.id ?? 0, pending: [] }));
+      return;
+    }
+
+    const now = Date.now();
+    const byId = new Map(deployments.map((deployment) => [deployment.id, deployment]));
+    const fresh = deployments.filter((deployment) => deployment.id > state.last).reverse(); // oldest first
+    const toCheck = [
+      ...state.pending.filter((item) => now - item.since < PENDING_DEPLOYMENT_TIMEOUT_MS),
+      ...fresh.map((deployment) => ({ id: deployment.id, since: now })),
+    ].slice(-MAX_PENDING_DEPLOYMENTS);
+
+    const stillPending = [];
+    for (const item of toCheck) {
+      const deployment = byId.get(item.id);
+      if (!deployment) {
+        continue; // No longer in the recent list.
+      }
+      const statuses = await github.getDeploymentStatuses(repository, deployment.id);
+      const latest = statuses[0];
+      if (!latest || !FINISHED_DEPLOYMENT_STATES.has(latest.state)) {
+        stillPending.push(item);
+        continue;
+      }
+      if (latest.state === "success") {
+        await sendAnnouncement(channel, createDeploymentMessage(repository, deployment, latest, {
+          pingRoleId: subscription.ping_role_id,
+        }), logger);
+        logger.info(`Announced deployment ${deployment.id} of ${repository} to ${deployment.environment} in server ${guildId}.`);
+      }
+    }
+
+    const last = Math.max(state.last, ...deployments.map((deployment) => deployment.id));
+    store.updateCheckpoint(guildId, repository, JSON.stringify({ last, pending: stillPending }));
   }
 
   async function pollCommits(subscription, channel) {

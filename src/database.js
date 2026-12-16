@@ -2,13 +2,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 
-const WATCH_TYPES = ["releases", "tags", "commits"];
+const WATCH_TYPES = ["releases", "tags", "commits", "deployments", "releases+deployments"];
 
 // Columns added after the first version of the bot. Existing databases are
 // upgraded in place when the bot starts.
 const SUBSCRIPTION_COLUMNS = [
   ["watch", "TEXT NOT NULL DEFAULT 'releases'"],
   ["branch", "TEXT"],
+  ["environment", "TEXT"],
   ["channel_id", "TEXT"],
   ["ping_role_id", "TEXT"],
   ["include_prereleases", "INTEGER NOT NULL DEFAULT 1"],
@@ -21,6 +22,7 @@ const SUBSCRIPTION_COLUMNS = [
 const UPDATABLE_FIELDS = new Set([
   "watch",
   "branch",
+  "environment",
   "channel_id",
   "ping_role_id",
   "include_prereleases",
@@ -77,10 +79,10 @@ function createStore(db) {
   `);
   const addSubscription = db.prepare(`
     INSERT OR IGNORE INTO subscriptions (
-      guild_id, repository, last_release_id, watch, branch, channel_id,
+      guild_id, repository, last_release_id, watch, branch, environment, channel_id,
       ping_role_id, include_prereleases, checkpoint
     ) VALUES (
-      @guildId, @repository, @lastReleaseId, @watch, @branch, @channelId,
+      @guildId, @repository, @lastReleaseId, @watch, @branch, @environment, @channelId,
       @pingRoleId, @includePrereleases, @checkpoint
     )
   `);
@@ -120,6 +122,7 @@ function createStore(db) {
           lastReleaseId,
           watch: options.watch ?? "releases",
           branch: options.branch ?? null,
+          environment: options.environment ?? null,
           channelId: options.channelId ?? null,
           pingRoleId: options.pingRoleId ?? null,
           includePrereleases: options.includePrereleases === false ? 0 : 1,
