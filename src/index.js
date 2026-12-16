@@ -2,6 +2,7 @@ const {
   Client,
   Events,
   GatewayIntentBits,
+  MessageFlags,
   REST,
 } = require("discord.js");
 const config = require("./config");
@@ -45,7 +46,7 @@ async function main() {
     }
     void handleCommand(interaction).catch((error) => {
       console.error(`Command failed: ${error.message}`);
-      const response = { content: "Something went wrong while handling that command.", ephemeral: true };
+      const response = { content: "Something went wrong while handling that command.", flags: MessageFlags.Ephemeral };
       if (interaction.deferred || interaction.replied) {
         void interaction.followUp(response).catch((replyError) => {
           console.error(`Couldn't send command error response: ${replyError.message}`);

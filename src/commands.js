@@ -339,21 +339,21 @@ function relativeTime(milliseconds) {
 }
 
 async function sendPages(interaction, pages) {
-  await interaction.reply({ content: pages[0], ephemeral: true, allowedMentions: { parse: [] } });
+  await interaction.reply({ content: pages[0], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   for (const page of pages.slice(1)) {
-    await interaction.followUp({ content: page, ephemeral: true, allowedMentions: { parse: [] } });
+    await interaction.followUp({ content: page, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 }
 
 async function ensureManager(interaction) {
   if (!interaction.inGuild()) {
-    await interaction.reply({ content: "These commands can only be used in a server.", ephemeral: true });
+    await interaction.reply({ content: "These commands can only be used in a server.", flags: MessageFlags.Ephemeral });
     return false;
   }
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
     await interaction.reply({
       content: "You need the **Manage Server** permission to change bot settings.",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return false;
   }
@@ -449,11 +449,11 @@ function createCommandHandler({
       if (existing.has(chosen)) {
         await interaction.reply({
           content: `**${repository}** already has a **${WATCH_NAMES[chosen]}** watch. Use \`/repo settings\` to change it.`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       await addWatches(interaction, repository, [chosen], settings);
       return;
     }
@@ -462,7 +462,7 @@ function createCommandHandler({
     if (available.length === 0) {
       await interaction.reply({
         content: `**${repository}** already has every kind of watch. Use \`/repo settings\` to change one.`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -499,7 +499,7 @@ function createCommandHandler({
           })),
         }],
       }],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
       withResponse: true,
     });
     const message = response?.resource?.message ?? response;
@@ -602,7 +602,7 @@ function createCommandHandler({
         content: anyChange
           ? `**${repository}** has several watches. Choose one with the \`watch\` option:\n${lines.join("\n")}`
           : `**${repository}**:\n${lines.join("\n")}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] },
       });
       return;
@@ -663,13 +663,13 @@ function createCommandHandler({
     if (Object.keys(changes).length === 0 && !targetChanged) {
       await interaction.reply({
         content: `**${repository}**: ${describeSubscription(subscription)}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] },
       });
       return;
     }
 
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       if (targetChanged) {
         const baseline = await createBaseline(github, {
@@ -721,7 +721,7 @@ function createCommandHandler({
     try {
       repository = normalizeRepository(interaction.options.getString("repository", true));
     } catch (error) {
-      await interaction.reply({ content: error.message, ephemeral: true });
+      await interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
       return;
     }
 
@@ -740,7 +740,7 @@ function createCommandHandler({
       } else {
         content = `Stopped watching **${repository}**${removed > 1 ? ` (${removed} watches)` : ""}.`;
       }
-      await interaction.reply({ content, ephemeral: true });
+      await interaction.reply({ content, flags: MessageFlags.Ephemeral });
       return;
     }
 
@@ -754,7 +754,7 @@ function createCommandHandler({
       if (interaction.deferred || interaction.replied) {
         throw error;
       }
-      await interaction.reply({ content: error.message, ephemeral: true, allowedMentions: { parse: [] } });
+      await interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
   }
 
@@ -765,7 +765,7 @@ function createCommandHandler({
       const channel = interaction.options.getChannel("channel", true);
       const problem = checkChannelPermissions(channel, interaction.client.user);
       if (problem) {
-        await interaction.reply({ content: problem, ephemeral: true });
+        await interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
         return;
       }
       store.setChannel(guildId, channel.id);
@@ -774,7 +774,7 @@ function createCommandHandler({
         : "";
       await interaction.reply({
         content: `Release announcements will be sent to <#${channel.id}>.${published}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -784,7 +784,7 @@ function createCommandHandler({
       content: channelId
         ? `Release announcements are sent to <#${channelId}>.`
         : "No announcement channel is set. Use `/channel set` to choose one.",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -795,7 +795,7 @@ function createCommandHandler({
       repository = normalizeRepository(interaction.options.getString("repository", true));
       [pingRoleId] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
     } catch (error) {
-      await interaction.reply({ content: error.message, ephemeral: true });
+      await interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
       return;
     }
     const watch = interaction.options.getString("watch") ?? "releases";
@@ -803,7 +803,7 @@ function createCommandHandler({
     const requested = version && version.toLowerCase() !== "latest" ? version : null;
     const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
     if (requested && (watch === "commits" || watch === "deployments")) {
-      await interaction.reply({ content: "`version` only applies to **Releases** and **Tags**.", ephemeral: true });
+      await interaction.reply({ content: "`version` only applies to **Releases** and **Tags**.", flags: MessageFlags.Ephemeral });
       return;
     }
 
@@ -812,12 +812,12 @@ function createCommandHandler({
     if (!channelId) {
       await interaction.reply({
         content: "No announcement channel is set. Use `/channel set` to choose one.",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const built = await buildAnnouncement(repository, watch, {
         requested, includePrereleases, pingRoleId, subscription,
