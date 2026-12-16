@@ -21,6 +21,7 @@ const WATCH_CHOICES = [
   { name: "Deployments (website updates)", value: "deployments" },
 ];
 
+const WATCH_LABELS = Object.fromEntries(WATCH_CHOICES.map((choice) => [choice.value, choice.name]));
 const WATCH_NAMES = {
   releases: "releases",
   deployments: "deployments",
@@ -470,7 +471,7 @@ function createCommandHandler({
     if (watch) {
       const found = all.find((subscription) => subscription.watch === watch);
       if (!found) {
-        throw new Error(`**${repository}** has no **${WATCH_NAMES[watch] ?? watch}** watch. It has: ${all.map((item) => WATCH_NAMES[item.watch] ?? item.watch).join(", ")}.`);
+        throw new Error(`**${repository}** has no **${WATCH_NAMES[watch] ?? watch}** watch. It has: ${all.map((item) => WATCH_NAMES[item.watch] ?? item.watch).join(", ")}.\nTo start watching ${WATCH_NAMES[watch] ?? watch} too, use ${commandMention("repo add", getCommandIds())} with \`repository:${repository}\` and \`watch:${WATCH_LABELS[watch] ?? watch}\`. ${commandMention("repo settings", getCommandIds())} only changes watches that already exist.`);
       }
       return { subscription: found, all };
     }
