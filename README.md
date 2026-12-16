@@ -25,7 +25,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh

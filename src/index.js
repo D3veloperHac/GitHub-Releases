@@ -11,6 +11,7 @@ const { createGitHubClient } = require("./github");
 const { commands, createCommandHandler } = require("./commands");
 const { createPoller } = require("./poller");
 const { syncCommands } = require("./commandSync");
+const { createBotListClient } = require("./botList");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -99,6 +100,13 @@ async function main() {
       console.error(`Couldn't register slash commands: ${error.message}`);
       await shutdown(1);
       return;
+    }
+
+    const botList = createBotListClient({ token: config.discordBotListToken, botId: config.discordClientId });
+    void botList.postCommands(commands);
+    void botList.postStats(readyClient.guilds.cache.size);
+    if (config.discordBotListToken) {
+      setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
     poller = createPoller({ client, store, github });

@@ -39,5 +39,6 @@ module.exports = {
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),
+  discordBotListToken: process.env.DISCORDBOTLIST_TOKEN?.trim() || null,
   databasePath: process.env.DATABASE_PATH?.trim() || "./data/releases.db",
 };
