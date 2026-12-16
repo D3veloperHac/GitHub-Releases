@@ -148,11 +148,13 @@ const commands = [
 const BOT_SUMMARY = "Announces new GitHub releases, tags and commits in your Discord server, with download buttons and optional role pings.";
 
 // Permissions requested by the "Add to your server" button:
-// View Channels, Send Messages, Embed Links.
+// View Channels, Send Messages, Embed Links, and Mention @everyone, @here,
+// and All Roles (so ping_role works for roles that aren't mentionable).
 const INVITE_PERMISSIONS = (
   PermissionFlagsBits.ViewChannel
   | PermissionFlagsBits.SendMessages
   | PermissionFlagsBits.EmbedLinks
+  | PermissionFlagsBits.MentionEveryone
 ).toString();
 
 // Shown by /help, in this order.

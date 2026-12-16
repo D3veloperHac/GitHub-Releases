@@ -340,7 +340,7 @@ test("/help uses the new layout with clickable commands and invite buttons", asy
   const invite = new URL(buttons[0].url);
   assert.equal(invite.searchParams.get("client_id"), "999");
   assert.equal(invite.searchParams.get("scope"), "bot applications.commands");
-  assert.equal(invite.searchParams.get("permissions"), String(1024 + 2048 + 16384));
+  assert.equal(invite.searchParams.get("permissions"), String(1024 + 2048 + 16384 + 131072));
   assert.equal(buttons[1].url, "https://discord.gg/abc123");
 
   assert.deepEqual(buttonsOf(buildHelpMessage(ids, { clientId: "999" })).map((button) => button.label), ["Add to your server"]);

@@ -19,7 +19,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Requirements
 
 - Node.js 22 or newer
-- A Discord application and bot, invited to your server with `View Channels`, `Send Messages`, and `Embed Links`. To ping roles that aren't set as mentionable, also grant `Mention @everyone, @here, and All Roles`.
+- A Discord application and bot, invited to your server with `View Channels`, `Send Messages`, and `Embed Links`. The "Add to your server" button in `/help` also asks for `Mention @everyone, @here, and All Roles`, so role pings work for roles that aren't set as mentionable.
 - A GitHub token is optional for public repositories and recommended for GitHub API rate limits. It must have read access to any private repositories being monitored. Use a fine-grained token that expires within a year: some organizations refuse fine-grained tokens with a longer lifetime (or no expiry), even for their public repositories.
 
 ## Configure and run
