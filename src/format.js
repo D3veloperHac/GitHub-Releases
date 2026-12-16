@@ -214,7 +214,13 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
  * A successful deployment, such as a website going live. `status` is the
  * deployment's latest status from GitHub.
  */
-function createDeploymentMessage(repository, deployment, status, { pingRoleId = null } = {}) {
+function commitLine(commit) {
+  const message = (commit.commit?.message ?? "").split("\n")[0] || "(no message)";
+  const author = commit.author?.login ?? commit.commit?.author?.name ?? "unknown";
+  return `[\`${commit.sha.slice(0, 7)}\`](${commit.html_url}) ${truncate(message, 100)} — ${truncate(author, 40)}`;
+}
+
+function createDeploymentMessage(repository, deployment, status, { pingRoleId = null, changes = null } = {}) {
   const environment = deployment.environment || "an environment";
   const siteUrl = status.environment_url || null;
   const logUrl = status.log_url || status.target_url || null;
@@ -230,13 +236,25 @@ function createDeploymentMessage(repository, deployment, status, { pingRoleId = 
     deployment.creator?.login ? `by ${truncate(deployment.creator.login, 40)}` : null,
   ].filter(Boolean).join(" · ");
   const description = (status.description || deployment.description || "").trim();
+  let changelog = null;
+  if (changes?.commits?.length) {
+    const lines = changes.commits.slice(0, MAX_COMMIT_LINES).map(commitLine);
+    const more = Math.max(changes.total ?? 0, changes.commits.length) - lines.length;
+    if (more > 0) {
+      lines.push(`-# …and ${more} more`);
+    }
+    const total = Math.max(changes.total ?? 0, changes.commits.length);
+    changelog = `**${total} change${total === 1 ? "" : "s"}**\n${lines.join("\n")}`;
+  }
 
   return v2Message(COLORS.deployment, [
     text(`-# ${repository}\n## [${linkLabel(title)}](${siteUrl ?? logUrl ?? deploymentsUrl})\n-# ${details}`),
-    description ? separator() : null,
+    description || changelog ? separator() : null,
     description ? text(truncate(description, 1000)) : null,
+    changelog ? text(truncate(changelog, MAX_NOTES_LENGTH)) : null,
     ...toRows([
       siteUrl ? linkButton("Visit site", siteUrl) : null,
+      changes?.compareUrl ? linkButton("Changes", changes.compareUrl) : null,
       linkButton("View deployment", logUrl ?? deploymentsUrl),
     ]),
   ], pingRoleId);

@@ -88,6 +88,34 @@ async function sendAnnouncement(channel, message, logger = console) {
  * made only once. When several servers watch the same repository, GitHub is
  * asked once and every server gets the same answer.
  */
+/**
+ * What changed since the previous deployment to the same environment: the
+ * commits between the two, or null when there's nothing to compare with.
+ */
+async function getDeploymentChanges(github, repository, deployment, deployments, logger = console) {
+  if (!deployment.sha || typeof github.compareCommits !== "function") {
+    return null;
+  }
+  const previous = deployments.find((other) => other.id < deployment.id
+    && other.environment === deployment.environment
+    && other.sha
+    && other.sha !== deployment.sha);
+  if (!previous) {
+    return null;
+  }
+  try {
+    const comparison = await github.compareCommits(repository, previous.sha, deployment.sha);
+    return {
+      commits: [...comparison.commits].reverse(), // newest first
+      total: comparison.total_commits ?? comparison.commits.length,
+      compareUrl: comparison.html_url || `https://github.com/${repository}/compare/${previous.sha}...${deployment.sha}`,
+    };
+  } catch (error) {
+    logger.info(`Couldn't get the changes for deployment ${deployment.id} of ${repository}: ${error.message}`);
+    return null;
+  }
+}
+
 function createSharedGitHub(github) {
   const cache = new Map();
   const shared = (method) => (...args) => {
@@ -103,6 +131,7 @@ function createSharedGitHub(github) {
     getCommits: shared("getCommits"),
     getDeployments: shared("getDeployments"),
     getDeploymentStatuses: shared("getDeploymentStatuses"),
+    compareCommits: shared("compareCommits"),
     requestCount: () => cache.size,
   };
 }
@@ -273,6 +302,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       if (latest.state === "success") {
         await sendAnnouncement(channel, createDeploymentMessage(repository, deployment, latest, {
           pingRoleId: subscription.ping_role_id,
+          changes: await getDeploymentChanges(github, repository, deployment, deployments, logger),
         }), logger);
         logger.info(`Announced deployment ${deployment.id} of ${repository} to ${deployment.environment} in server ${guildId}.`);
       }
@@ -310,4 +340,4 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
   return { poll, stop, status: () => ({ ...status }) };
 }
 
-module.exports = { createPoller, createBaseline, createSharedGitHub, sendAnnouncement };
+module.exports = { getDeploymentChanges, createPoller, createBaseline, createSharedGitHub, sendAnnouncement };

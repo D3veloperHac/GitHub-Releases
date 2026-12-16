@@ -106,3 +106,30 @@ test("polling advances checkpoints after successful sends and does not repeat re
   assert.equal(checkpoint, 12);
   assert.deepEqual(sent.map((message) => message.allowedMentions), [{ parse: [] }, { parse: [] }]);
 });
+
+test("deployment announcements list the changes since the previous deployment", async () => {
+  const { getDeploymentChanges } = require("../src/poller");
+  const { createDeploymentMessage, messageText } = require("../src/format");
+  const commit = (sha, message) => ({ sha, html_url: `https://github.com/o/r/commit/${sha}`, commit: { message }, author: { login: "dev" } });
+  const deployments = [
+    { id: 3, sha: "c".repeat(40), environment: "github-pages" },
+    { id: 2, sha: "b".repeat(40), environment: "preview" },
+    { id: 1, sha: "a".repeat(40), environment: "github-pages" },
+  ];
+  const calls = [];
+  const github = {
+    compareCommits: async (repo, base, head) => {
+      calls.push([base, head]);
+      return { commits: [commit("1".repeat(40), "Old change\n\ndetails"), commit("2".repeat(40), "Newest change")], total_commits: 2, html_url: "https://github.com/o/r/compare/x" };
+    },
+  };
+  const changes = await getDeploymentChanges(github, "o/r", deployments[0], deployments);
+  assert.deepEqual(calls, [["a".repeat(40), "c".repeat(40)]]); // same environment only
+  const text = messageText(createDeploymentMessage("o/r", deployments[0], { state: "success", environment_url: "https://site" }, { changes }));
+  assert.match(text, /\*\*2 changes\*\*\n\[`2222222`\].* Newest change — dev\n\[`1111111`\].* Old change — dev/);
+  assert.doesNotMatch(text, /details/);
+
+  assert.equal(await getDeploymentChanges(github, "o/r", deployments[2], deployments), null); // first deployment
+  const failing = { compareCommits: async () => { throw new Error("404"); } };
+  assert.equal(await getDeploymentChanges(failing, "o/r", deployments[0], deployments, { info() {} }), null);
+});

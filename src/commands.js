@@ -14,7 +14,7 @@ const {
   text,
   v2Message,
 } = require("./format");
-const { createBaseline, sendAnnouncement } = require("./poller");
+const { createBaseline, getDeploymentChanges, sendAnnouncement } = require("./poller");
 const { WATCH_TYPES } = require("./database");
 
 const WATCH_CHOICES = [
@@ -865,7 +865,10 @@ function createCommandHandler({
         const [status] = await github.getDeploymentStatuses(repository, deployment.id);
         if (status?.state === "success") {
           return {
-            message: createDeploymentMessage(repository, deployment, status, { pingRoleId }),
+            message: createDeploymentMessage(repository, deployment, status, {
+              pingRoleId,
+              changes: await getDeploymentChanges(github, repository, deployment, deployments),
+            }),
             label: `deployment to **${deployment.environment}**`,
           };
         }

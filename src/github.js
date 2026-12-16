@@ -153,6 +153,17 @@ function createGitHubClient(token) {
       return statuses;
     },
 
+    /** Commits between two commits (oldest first, up to 250), for a deployment's changelog. */
+    async compareCommits(repository, base, head) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+      url.searchParams.set("per_page", "100");
+      const comparison = await request(repository, url);
+      if (!Array.isArray(comparison?.commits)) {
+        throw new Error(`GitHub returned an unexpected compare response for ${repository}.`);
+      }
+      return comparison;
+    },
+
     /** Up to 100 tags, as GitHub lists them (newest-looking names first). */
     async getTags(repository) {
       const url = new URL(`${API_ROOT}/repos/${repository}/tags`);
