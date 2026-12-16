@@ -1,0 +1,177 @@
+const http = require("node:http");
+const crypto = require("node:crypto");
+
+const VOTE_PATH = "/votes/discordbotlist";
+const MAX_BODY_BYTES = 10_000;
+
+function sameSecret(given, expected) {
+  const a = crypto.createHash("sha256").update(String(given ?? "")).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function ago(timestamp, now = Date.now()) {
+  if (!timestamp) return "never";
+  const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+  return `${Math.round(seconds / 86400)} d ago`;
+}
+
+function duration(ms) {
+  const minutes = Math.floor(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  return days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+/** The dashboard page. `data` comes from getDashboardData in index.js. */
+function renderDashboard(data, now = Date.now()) {
+  const watches = data.watches ?? [];
+  const failing = watches.filter((watch) => watch.error).length;
+  const stat = (label, value) => `<div class="stat"><div class="value">${escapeHtml(value)}</div><div class="label">${escapeHtml(label)}</div></div>`;
+  const rows = watches.map((watch) => `
+      <tr>
+        <td><a href="https://github.com/${escapeHtml(watch.repository)}" rel="noreferrer">${escapeHtml(watch.repository)}</a></td>
+        <td>${escapeHtml(watch.watch)}</td>
+        <td>${escapeHtml(watch.server)}</td>
+        <td class="${watch.error ? "bad" : "ok"}" title="${escapeHtml(watch.error ?? "")}">${watch.error ? escapeHtml(watch.error.length > 120 ? `${watch.error.slice(0, 119)}…` : watch.error) : "OK"}</td>
+        <td>${escapeHtml(ago(watch.checkedAt, now))}</td>
+      </tr>`).join("");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>${escapeHtml(data.botName)} dashboard</title>
+<style>
+  :root { color-scheme: dark; --bg: #111318; --card: #1a1d24; --line: #2a2e38; --text: #e6e8ee; --muted: #8b91a0; --ok: #3fb950; --bad: #f85149; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .label { color: var(--muted); font-size: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  a { color: var(--text); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); white-space: normal; min-width: 220px; }
+  .empty { color: var(--muted); padding: 20px 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>${escapeHtml(data.botName)}</h1>
+  <p class="sub">Up for ${escapeHtml(duration(data.uptimeMs))} · last check ${escapeHtml(ago(data.lastCheckAt, now))} · updates every minute</p>
+  <div class="stats">
+    ${stat("Servers", data.servers)}
+    ${stat("Repositories", new Set(watches.map((watch) => watch.repository)).size)}
+    ${stat("Watches", watches.length)}
+    ${stat("With errors", failing)}
+  </div>
+  <div class="card">
+    ${watches.length === 0 ? '<div class="empty">Nothing is being watched yet.</div>' : `<table>
+      <thead><tr><th>Repository</th><th>Watch</th><th>Server</th><th>Status</th><th>Checked</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`}
+  </div>
+</main>
+</body>
+</html>`;
+}
+
+/**
+ * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
+ *  - GET /  the dashboard, behind a password (any username)
+ *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
+ */
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, log = console }) {
+  const server = http.createServer((request, response) => {
+    const finish = (status, text = "", headers = {}) => {
+      response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", ...headers });
+      response.end(text);
+    };
+    const path = request.url?.split("?")[0];
+
+    if (path === VOTE_PATH && voteSecret) {
+      return handleVote(request, response, finish, { voteSecret, onVote, log });
+    }
+    if (path === "/" && dashboardPassword && getDashboardData) {
+      if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
+      const [scheme, encoded] = String(request.headers.authorization ?? "").split(" ");
+      const password = scheme === "Basic" && encoded ? Buffer.from(encoded, "base64").toString("utf8").split(":").slice(1).join(":") : "";
+      if (!sameSecret(password, dashboardPassword)) {
+        return finish(401, "Enter the dashboard password (any username).", { "WWW-Authenticate": 'Basic realm="Dashboard", charset="UTF-8"' });
+      }
+      Promise.resolve(getDashboardData())
+        .then((data) => {
+          response.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+          });
+          response.end(request.method === "HEAD" ? undefined : renderDashboard(data));
+        })
+        .catch((error) => {
+          log.error(`Couldn't build the dashboard: ${error.message}`);
+          finish(500, "Couldn't build the dashboard.");
+        });
+      return;
+    }
+    finish(404, "Not found");
+  });
+  server.on("error", (error) => log.error(`Web server error: ${error.message}`));
+  server.listen(port, () => {
+    const parts = [];
+    if (dashboardPassword) parts.push("dashboard at /");
+    if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
+    log.info(`Web server on port ${server.address().port}: ${parts.join(", ")}.`);
+  });
+  return server;
+}
+
+function handleVote(request, response, finish, { voteSecret, onVote, log }) {
+  if (request.method !== "POST") return finish(405, "Use POST");
+  if (!sameSecret(request.headers.authorization, voteSecret)) return finish(401, "Wrong secret");
+  let size = 0;
+  const chunks = [];
+  request.on("data", (chunk) => {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      finish(413, "Too large");
+      request.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  request.on("end", () => {
+    if (response.writableEnded) return;
+    let vote;
+    try {
+      vote = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      return finish(400, "Invalid JSON");
+    }
+    if (typeof vote?.id !== "string" || !/^\d{15,22}$/.test(vote.id)) {
+      return finish(400, "Missing voter id");
+    }
+    finish(200, "OK");
+    Promise.resolve(onVote({ id: vote.id, username: typeof vote.username === "string" ? vote.username : null }))
+      .catch((error) => log.error(`Couldn't handle a vote: ${error.message}`));
+  });
+}
+
+module.exports = { startWebServer, renderDashboard, VOTE_PATH };

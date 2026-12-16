@@ -12,7 +12,7 @@ const { commands, createCommandHandler } = require("./commands");
 const { createPoller } = require("./poller");
 const { syncCommands } = require("./commandSync");
 const { createBotListClient } = require("./botList");
-const { startVoteServer } = require("./voteServer");
+const { startWebServer } = require("./webServer");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -32,7 +32,8 @@ async function main() {
     hasGithubToken: Boolean(config.githubToken),
   });
   let pollTimer = null;
-  let voteServer = null;
+  let webServer = null;
+  const startedAt = Date.now();
   let shutdownStarted = false;
 
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
@@ -111,10 +112,24 @@ async function main() {
       setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
-    if (config.voteWebhookSecret && !voteServer) {
-      voteServer = startVoteServer({
-        secret: config.voteWebhookSecret,
-        port: config.voteWebhookPort,
+    if ((config.voteWebhookSecret || config.dashboardPassword) && !webServer) {
+      webServer = startWebServer({
+        port: config.webPort,
+        voteSecret: config.voteWebhookSecret,
+        dashboardPassword: config.dashboardPassword,
+        getDashboardData: () => ({
+          botName: readyClient.user.username,
+          servers: readyClient.guilds.cache.size,
+          uptimeMs: Date.now() - startedAt,
+          lastCheckAt: poller?.status().lastPollFinishedAt ?? null,
+          watches: store.listAllSubscriptions().map((subscription) => ({
+            repository: subscription.repository,
+            watch: subscription.watch,
+            server: readyClient.guilds.cache.get(subscription.guild_id)?.name ?? subscription.guild_id,
+            error: subscription.last_error,
+            checkedAt: subscription.last_checked_at,
+          })),
+        }),
         onVote: async (vote) => {
           console.info(`Vote from ${vote.username ?? vote.id} on discordbotlist.com.`);
           if (!config.voteChannelId) return;
@@ -141,7 +156,7 @@ async function main() {
     if (pollTimer) {
       clearInterval(pollTimer);
     }
-    voteServer?.close();
+    webServer?.close();
     await poller?.stop();
     client.destroy();
     store.close();
