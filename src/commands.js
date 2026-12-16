@@ -209,11 +209,11 @@ const INVITE_PERMISSIONS = (
 
 // Shown by /help, in this order.
 const COMMAND_HELP = [
-  ["help", "Show this help"],
+  ["help", "Show what the bot does and its commands"],
   ["channel set", "Choose the announcement channel"],
   ["channel show", "Show the announcement channel"],
-  ["repo add", "Start watching a repository (releases, deployments, tags or commits)"],
-  ["repo settings", "Change a repository's watch mode, channel, ping role or pre-releases"],
+  ["repo add", "Watch a repository's releases, deployments, tags or commits (pick several at once)"],
+  ["repo settings", "Change a watch's channel, ping role, branch or pre-releases"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
   ["announce", "Post a release, tag, commit or deployment now"],
@@ -936,6 +936,8 @@ function createCommandHandler({
 }
 
 module.exports = {
+  BOT_SUMMARY,
+  COMMAND_HELP,
   buildHelpMessage,
   inviteUrl,
   commandMention,

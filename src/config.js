@@ -41,6 +41,9 @@ module.exports = {
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),
   discordBotListToken: process.env.DISCORDBOTLIST_TOKEN?.trim() || null,
   voteWebhookSecret: process.env.DISCORDBOTLIST_WEBHOOK_SECRET?.trim() || null,
+  // The public page is on by default when the host gives the bot a port.
+  publicPage: process.env.PUBLIC_PAGE?.trim().toLowerCase() !== "false"
+    && Boolean(process.env.WEB_PORT?.trim() || process.env.SERVER_PORT?.trim()),
   dashboardPassword: process.env.DASHBOARD_PASSWORD?.trim() || null,
   webPort: positiveInteger("WEB_PORT", positiveInteger("VOTE_WEBHOOK_PORT", Number(process.env.SERVER_PORT) || 3000, 1, 65535), 1, 65535),
   voteChannelId: process.env.VOTE_CHANNEL_ID?.trim() || null,

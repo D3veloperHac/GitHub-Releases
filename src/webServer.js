@@ -92,12 +92,88 @@ function renderDashboard(data, now = Date.now()) {
 </html>`;
 }
 
+/** The public page: what the bot does, a few numbers, and links. Nothing private. */
+function renderPublicPage(data, now = Date.now()) {
+  const button = (label, url, primary = false) => url
+    ? `<a class="button${primary ? " primary" : ""}" href="${escapeHtml(url)}" rel="noreferrer">${escapeHtml(label)}</a>`
+    : "";
+  const stat = (label, value) => `<div class="stat"><div class="value">${escapeHtml(value)}</div><div class="label">${escapeHtml(label)}</div></div>`;
+  const online = data.lastCheckAt && now - data.lastCheckAt < 3 * (data.pollIntervalMs ?? 300_000);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(data.botName)}</title>
+<meta name="description" content="${escapeHtml(data.summary)}">
+<meta property="og:title" content="${escapeHtml(data.botName)}">
+<meta property="og:description" content="${escapeHtml(data.summary)}">
+${data.avatarUrl ? `<meta property="og:image" content="${escapeHtml(data.avatarUrl)}">\n<link rel="icon" href="${escapeHtml(data.avatarUrl)}">` : ""}
+<style>
+  :root { color-scheme: dark; --bg: #0f1115; --card: #181b22; --line: #262a33; --text: #e8eaf0; --muted: #8b91a0; --accent: #5865f2; --ok: #3fb950; --warn: #d29922; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.6 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 720px; margin: 0 auto; padding: 56px 20px 40px; }
+  header { text-align: center; margin-bottom: 32px; }
+  .avatar { width: 88px; height: 88px; border-radius: 50%; display: block; margin: 0 auto 16px; background: var(--card); }
+  h1 { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .summary { color: var(--muted); margin: 0 auto 16px; max-width: 520px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: ${online ? "var(--ok)" : "var(--warn)"}; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 24px 0 36px; }
+  .button { padding: 10px 18px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-weight: 500; }
+  .button:hover { border-color: var(--muted); }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 36px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; text-align: center; }
+  .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .label { color: var(--muted); font-size: 12px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  ul { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  li { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
+  li span { color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 32px; }
+  @media (max-width: 480px) { .stats { gap: 8px; } .stat { padding: 12px 6px; } .value { font-size: 20px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    ${data.avatarUrl ? `<img class="avatar" src="${escapeHtml(data.avatarUrl)}" alt="">` : ""}
+    <h1>${escapeHtml(data.botName)}</h1>
+    <p class="summary">${escapeHtml(data.summary)}</p>
+    <div class="status"><span class="dot"></span>${online ? "Online" : "Starting up"} · last check ${escapeHtml(ago(data.lastCheckAt, now))}</div>
+  </header>
+  <div class="buttons">
+    ${button("Add to your server", data.inviteUrl, true)}
+    ${button("Support server", data.supportUrl)}
+    ${button("Vote", data.voteUrl)}
+    ${button("GitHub", data.sourceUrl)}
+  </div>
+  <div class="stats">
+    ${stat("Servers", data.servers)}
+    ${stat("Repositories watched", data.repositories)}
+    ${stat("Uptime", duration(data.uptimeMs))}
+  </div>
+  <h2>Commands</h2>
+  <ul>
+    ${(data.commands ?? []).map(([name, description]) => `<li><code>/${escapeHtml(name)}</code> <span>${escapeHtml(description)}</span></li>`).join("\n    ")}
+  </ul>
+  <footer>${data.termsUrl ? `<a href="${escapeHtml(data.termsUrl)}" style="color:inherit">Terms</a> · ` : ""}${data.privacyUrl ? `<a href="${escapeHtml(data.privacyUrl)}" style="color:inherit">Privacy</a> · ` : ""}Free and open source</footer>
+</main>
+</body>
+</html>`;
+}
+
 /**
  * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
- *  - GET /  the dashboard, behind a password (any username)
+ *  - GET /  the public page
+ *  - GET /admin  the private dashboard, behind a password (any username)
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, log = console }) {
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, log = console }) {
   const server = http.createServer((request, response) => {
     const finish = (status, text = "", headers = {}) => {
       response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", ...headers });
@@ -108,7 +184,25 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
     if (path === VOTE_PATH && voteSecret) {
       return handleVote(request, response, finish, { voteSecret, onVote, log });
     }
-    if (path === "/" && dashboardPassword && getDashboardData) {
+    if (path === "/" && getPublicData) {
+      if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
+      Promise.resolve(getPublicData())
+        .then((data) => {
+          response.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "public, max-age=60",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https://cdn.discordapp.com",
+          });
+          response.end(request.method === "HEAD" ? undefined : renderPublicPage(data));
+        })
+        .catch((error) => {
+          log.error(`Couldn't build the public page: ${error.message}`);
+          finish(500, "Couldn't build the page.");
+        });
+      return;
+    }
+    if (path === "/admin" && dashboardPassword && getDashboardData) {
       if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
       const [scheme, encoded] = String(request.headers.authorization ?? "").split(" ");
       const password = scheme === "Basic" && encoded ? Buffer.from(encoded, "base64").toString("utf8").split(":").slice(1).join(":") : "";
@@ -136,7 +230,8 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
   server.on("error", (error) => log.error(`Web server error: ${error.message}`));
   server.listen(port, () => {
     const parts = [];
-    if (dashboardPassword) parts.push("dashboard at /");
+    if (getPublicData) parts.push("public page at /");
+    if (dashboardPassword) parts.push("dashboard at /admin");
     if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
     log.info(`Web server on port ${server.address().port}: ${parts.join(", ")}.`);
   });
@@ -174,4 +269,4 @@ function handleVote(request, response, finish, { voteSecret, onVote, log }) {
   });
 }
 
-module.exports = { startWebServer, renderDashboard, VOTE_PATH };
+module.exports = { startWebServer, renderDashboard, renderPublicPage, VOTE_PATH };

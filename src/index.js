@@ -8,8 +8,10 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { commands, createCommandHandler } = require("./commands");
+const { BOT_SUMMARY, COMMAND_HELP, commands, createCommandHandler, inviteUrl } = require("./commands");
 const { createPoller } = require("./poller");
+
+const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
 const { syncCommands } = require("./commandSync");
 const { createBotListClient } = require("./botList");
 const { startWebServer } = require("./webServer");
@@ -112,11 +114,28 @@ async function main() {
       setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
-    if ((config.voteWebhookSecret || config.dashboardPassword) && !webServer) {
+    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage) && !webServer) {
       webServer = startWebServer({
         port: config.webPort,
         voteSecret: config.voteWebhookSecret,
         dashboardPassword: config.dashboardPassword,
+        getPublicData: config.publicPage ? () => ({
+          botName: readyClient.user.username,
+          avatarUrl: readyClient.user.displayAvatarURL({ size: 256 }),
+          summary: BOT_SUMMARY,
+          servers: readyClient.guilds.cache.size,
+          repositories: new Set(store.listAllSubscriptions().map((subscription) => subscription.repository.toLowerCase())).size,
+          uptimeMs: Date.now() - startedAt,
+          lastCheckAt: poller?.status().lastPollFinishedAt ?? null,
+          pollIntervalMs: config.pollIntervalSeconds * 1000,
+          commands: COMMAND_HELP,
+          inviteUrl: inviteUrl(config.discordClientId),
+          supportUrl: config.supportServerUrl,
+          voteUrl: config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null,
+          sourceUrl: SOURCE_URL,
+          termsUrl: `${SOURCE_URL}/blob/main/TERMS.md`,
+          privacyUrl: `${SOURCE_URL}/blob/main/PRIVACY.md`,
+        }) : null,
         getDashboardData: () => ({
           botName: readyClient.user.username,
           servers: readyClient.guilds.cache.size,
