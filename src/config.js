@@ -40,5 +40,8 @@ module.exports = {
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),
   discordBotListToken: process.env.DISCORDBOTLIST_TOKEN?.trim() || null,
+  voteWebhookSecret: process.env.DISCORDBOTLIST_WEBHOOK_SECRET?.trim() || null,
+  voteWebhookPort: positiveInteger("VOTE_WEBHOOK_PORT", Number(process.env.SERVER_PORT) || 3000, 1, 65535),
+  voteChannelId: process.env.VOTE_CHANNEL_ID?.trim() || null,
   databasePath: process.env.DATABASE_PATH?.trim() || "./data/releases.db",
 };

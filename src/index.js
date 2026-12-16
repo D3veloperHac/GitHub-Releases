@@ -12,6 +12,7 @@ const { commands, createCommandHandler } = require("./commands");
 const { createPoller } = require("./poller");
 const { syncCommands } = require("./commandSync");
 const { createBotListClient } = require("./botList");
+const { startVoteServer } = require("./voteServer");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -31,6 +32,7 @@ async function main() {
     hasGithubToken: Boolean(config.githubToken),
   });
   let pollTimer = null;
+  let voteServer = null;
   let shutdownStarted = false;
 
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
@@ -109,6 +111,22 @@ async function main() {
       setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
+    if (config.voteWebhookSecret && !voteServer) {
+      voteServer = startVoteServer({
+        secret: config.voteWebhookSecret,
+        port: config.voteWebhookPort,
+        onVote: async (vote) => {
+          console.info(`Vote from ${vote.username ?? vote.id} on discordbotlist.com.`);
+          if (!config.voteChannelId) return;
+          const channel = await readyClient.channels.fetch(config.voteChannelId);
+          await channel.send({
+            content: `Thanks <@${vote.id}> for voting for ${readyClient.user.username} on discordbotlist.com! 💙\nVote too: https://discordbotlist.com/bots/${readyClient.user.id}/upvote`,
+            allowedMentions: { users: [vote.id] },
+          });
+        },
+      });
+    }
+
     poller = createPoller({ client, store, github });
     void poller.poll();
     pollTimer = setInterval(() => void poller.poll(), config.pollIntervalSeconds * 1000);
@@ -123,6 +141,7 @@ async function main() {
     if (pollTimer) {
       clearInterval(pollTimer);
     }
+    voteServer?.close();
     await poller?.stop();
     client.destroy();
     store.close();
