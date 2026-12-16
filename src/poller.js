@@ -13,11 +13,11 @@ const PENDING_DEPLOYMENT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const FINISHED_DEPLOYMENT_STATES = new Set(["success", "failure", "error", "inactive"]);
 
 function watchesReleases(watch) {
-  return watch === "releases" || watch === "releases+deployments";
+  return watch === "releases";
 }
 
 function watchesDeployments(watch) {
-  return watch === "deployments" || watch === "releases+deployments";
+  return watch === "deployments";
 }
 
 /** Deployment checkpoint: the newest deployment ID seen, and ones still running. */
@@ -144,16 +144,18 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
   // is logged once instead of on every check.
   const loggedErrors = new Map();
 
-  function record(guildId, repository, error) {
-    store.recordCheck?.(guildId, repository, error);
-    const key = `${guildId}:${repository.toLowerCase()}`;
+  function record(subscription, error) {
+    const { guild_id: guildId, repository } = subscription;
+    const watch = subscription.watch ?? "releases";
+    store.recordCheck?.(subscription.id, error);
+    const key = `${guildId}:${repository.toLowerCase()}:${watch}`;
     const previous = loggedErrors.get(key);
     if (error && error !== previous) {
       loggedErrors.set(key, error);
-      logger.error(`Couldn't check ${repository} for server ${guildId}: ${error} (This is logged once until it changes; see /status.)`);
+      logger.error(`Couldn't check ${repository} (${watch}) for server ${guildId}: ${error} (This is logged once until it changes; see /status.)`);
     } else if (!error && previous) {
       loggedErrors.delete(key);
-      logger.info(`${repository} for server ${guildId} is working again.`);
+      logger.info(`${repository} (${watch}) for server ${guildId} is working again.`);
     }
   }
 
@@ -161,14 +163,14 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     const { guild_id: guildId, repository } = subscription;
     const channelId = subscription.channel_id || store.getChannel(guildId);
     if (!channelId) {
-      record(guildId, repository, "No announcement channel is set.");
+      record(subscription, "No announcement channel is set.");
       return;
     }
 
     try {
       const channel = await client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== "function") {
-        record(guildId, repository, "The announcement channel is unavailable.");
+        record(subscription, "The announcement channel is unavailable.");
         return;
       }
 
@@ -185,9 +187,9 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
           await pollDeployments(subscription, channel);
         }
       }
-      record(guildId, repository, null);
+      record(subscription, null);
     } catch (error) {
-      record(guildId, repository, error.message);
+      record(subscription, error.message);
     }
   }
 
@@ -203,7 +205,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
         }), logger);
         logger.info(`Announced ${repository} ${release.tag_name || release.id} in server ${guildId}.`);
       }
-      store.updateLastRelease(guildId, repository, release.id);
+      store.updateSubscriptionById(subscription.id, { last_release_id: release.id });
     }
   }
 
@@ -213,7 +215,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     const names = tags.map((tag) => tag.name);
     const seen = parseSeenTags(subscription.checkpoint);
     if (seen === null) {
-      store.updateCheckpoint(guildId, repository, JSON.stringify(names));
+      store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify(names) });
       return;
     }
 
@@ -228,10 +230,10 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
         pingRoleId: subscription.ping_role_id,
       }), logger);
       seenSet.add(tag.name);
-      store.updateCheckpoint(guildId, repository, JSON.stringify([...seenSet]));
+      store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify([...seenSet]) });
       logger.info(`Announced tag ${repository} ${tag.name} in server ${guildId}.`);
     }
-    store.updateCheckpoint(guildId, repository, JSON.stringify(names));
+    store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify(names) });
   }
 
   /**
@@ -244,7 +246,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     const deployments = await github.getDeployments(repository, environment);
     const state = parseDeploymentCheckpoint(subscription.checkpoint);
     if (!state) {
-      store.updateCheckpoint(guildId, repository, JSON.stringify({ last: deployments[0]?.id ?? 0, pending: [] }));
+      store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify({ last: deployments[0]?.id ?? 0, pending: [] }) });
       return;
     }
 
@@ -277,7 +279,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     }
 
     const last = Math.max(state.last, ...deployments.map((deployment) => deployment.id));
-    store.updateCheckpoint(guildId, repository, JSON.stringify({ last, pending: stillPending }));
+    store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify({ last, pending: stillPending }) });
   }
 
   async function pollCommits(subscription, channel) {
@@ -287,7 +289,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       return;
     }
     if (!previousSha) {
-      store.updateCheckpoint(guildId, repository, commits[0].sha);
+      store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
       return;
     }
 
@@ -301,7 +303,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
       incomplete: index === -1,
       pingRoleId: subscription.ping_role_id,
     }), logger);
-    store.updateCheckpoint(guildId, repository, commits[0].sha);
+    store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
     logger.info(`Announced ${fresh.length} commit(s) on ${repository} in server ${guildId}.`);
   }
 

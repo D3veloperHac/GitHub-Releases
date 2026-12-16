@@ -19,10 +19,14 @@ const WATCH_CHOICES = [
   { name: "Tags", value: "tags" },
   { name: "Commits", value: "commits" },
   { name: "Deployments (website updates)", value: "deployments" },
-  { name: "Releases + deployments", value: "releases+deployments" },
 ];
 
-const DEPLOYMENT_WATCHES = new Set(["deployments", "releases+deployments"]);
+const WATCH_NAMES = {
+  releases: "releases",
+  deployments: "deployments",
+  tags: "tags",
+  commits: "commits",
+};
 
 function addRepositoryOption(builder, { autocomplete = false } = {}) {
   return builder.addStringOption((option) =>
@@ -35,14 +39,17 @@ function addRepositoryOption(builder, { autocomplete = false } = {}) {
   );
 }
 
-function addSubscriptionSettingOptions(builder) {
-  return builder
-    .addStringOption((option) =>
-      option
-        .setName("watch")
-        .setDescription("What to announce (default: releases)")
-        .addChoices(...WATCH_CHOICES),
-    )
+function addWatchOption(builder, description) {
+  return builder.addStringOption((option) =>
+    option
+      .setName("watch")
+      .setDescription(description)
+      .addChoices(...WATCH_CHOICES),
+  );
+}
+
+function addSubscriptionSettingOptions(builder, watchDescription) {
+  return addWatchOption(builder, watchDescription)
     .addStringOption((option) =>
       option
         .setName("branch")
@@ -79,21 +86,26 @@ const commands = [
     .setDescription("Manage repositories monitored for releases")
     .addSubcommand((subcommand) =>
       addSubscriptionSettingOptions(
-        addRepositoryOption(subcommand.setName("add").setDescription("Start monitoring a repository")),
+        addRepositoryOption(subcommand.setName("add").setDescription("Start watching a repository (run again to add more watches)")),
+        "What to announce (default: releases). Add a repository again to watch more things",
       ),
     )
     .addSubcommand((subcommand) =>
-      addRepositoryOption(
-        subcommand.setName("remove").setDescription("Stop monitoring a repository"),
-        { autocomplete: true },
+      addWatchOption(
+        addRepositoryOption(
+          subcommand.setName("remove").setDescription("Stop watching a repository, or one of its watches"),
+          { autocomplete: true },
+        ),
+        "Only remove this watch (default: remove all of the repository's watches)",
       ),
     )
     .addSubcommand((subcommand) =>
       addSubscriptionSettingOptions(
         addRepositoryOption(
-          subcommand.setName("settings").setDescription("Change or show a monitored repository's settings"),
+          subcommand.setName("settings").setDescription("Change or show a watched repository's settings"),
           { autocomplete: true },
         ),
+        "Which watch to change (needed when the repository has several)",
       ).addStringOption((option) =>
         option
           .setName("reset")
@@ -275,15 +287,14 @@ function formatRepositoryPages(repositories) {
 
 function describeSubscription(subscription) {
   const watch = subscription.watch ?? "releases";
-  let what = watch;
+  let what = WATCH_NAMES[watch] ?? watch;
   if (watch === "commits") {
     what = `commits on ${subscription.branch ? `\`${subscription.branch}\`` : "default branch"}`;
-  } else if (DEPLOYMENT_WATCHES.has(watch)) {
-    const deployments = `deployments${subscription.environment ? ` to \`${subscription.environment}\`` : ""}`;
-    what = watch === "deployments" ? deployments : `releases + ${deployments}`;
+  } else if (watch === "deployments" && subscription.environment) {
+    what = `deployments to \`${subscription.environment}\``;
   }
   const parts = [what];
-  if ((watch === "releases" || watch === "releases+deployments") && subscription.include_prereleases === false) {
+  if (watch === "releases" && subscription.include_prereleases === false) {
     parts.push("no pre-releases");
   }
   if (subscription.channel_id) {
@@ -374,8 +385,7 @@ function createCommandHandler({
       return;
     }
     const query = String(focused.value).toLowerCase();
-    const choices = store.listSubscriptions(interaction.guildId)
-      .map((subscription) => subscription.repository)
+    const choices = [...new Set(store.listSubscriptions(interaction.guildId).map((subscription) => subscription.repository))]
       .filter((repository) => repository.toLowerCase().includes(query))
       .slice(0, 25)
       .map((repository) => ({ name: repository, value: repository }));
@@ -385,13 +395,16 @@ function createCommandHandler({
   async function handleAdd(interaction, repository) {
     const guildId = interaction.guildId;
     const watch = interaction.options.getString("watch") ?? "releases";
+    if (!WATCH_TYPES.includes(watch)) {
+      throw new Error("Choose what to watch: releases, deployments, tags or commits.");
+    }
     const branch = normalizeBranch(interaction.options.getString("branch"));
     if (branch && watch !== "commits") {
       throw new Error("`branch` only applies when `watch` is **Commits**.");
     }
     const environment = normalizeEnvironment(interaction.options.getString("environment"));
-    if (environment && !DEPLOYMENT_WATCHES.has(watch)) {
-      throw new Error("`environment` only applies when `watch` includes **Deployments**.");
+    if (environment && watch !== "deployments") {
+      throw new Error("`environment` only applies when `watch` is **Deployments**.");
     }
     const channel = interaction.options.getChannel("channel");
     if (channel) {
@@ -403,13 +416,14 @@ function createCommandHandler({
     const [pingRoleId, warning] = checkPingRole(interaction.options.getRole("ping_role"), interaction);
     const includePrereleases = interaction.options.getBoolean("prereleases") ?? true;
 
-    if (store.getSubscription(guildId, repository)) {
+    if (store.getSubscription(guildId, repository, watch)) {
       await interaction.reply({
-        content: `**${repository}** is already being monitored. Use \`/repo settings\` to change it.`,
+        content: `**${repository}** already has a **${WATCH_NAMES[watch] ?? watch}** watch. Use \`/repo settings\` to change it.`,
         ephemeral: true,
       });
       return;
     }
+    const otherWatches = store.listRepositorySubscriptions(guildId, repository);
 
     await interaction.deferReply({ ephemeral: true });
     try {
@@ -423,11 +437,18 @@ function createCommandHandler({
         includePrereleases,
         checkpoint: baseline.checkpoint,
       });
-      const subscription = store.getSubscription(guildId, repository);
+      const subscription = store.getSubscription(guildId, repository, watch);
       const lines = [
-        `Now monitoring **${repository}** (${describeSubscription(subscription)}).`,
+        `Now watching **${repository}** (${describeSubscription(subscription)}).`,
         "Existing activity was recorded as the starting point; only new activity will be announced.",
       ];
+      if (otherWatches.length > 0) {
+        lines.push(`It also has: ${otherWatches.map((other) => WATCH_NAMES[other.watch] ?? other.watch).join(", ")}.`);
+      }
+      const watches = new Set([watch, ...otherWatches.map((other) => other.watch)]);
+      if (watches.has("releases") && watches.has("tags")) {
+        lines.push("Note: every release also has a tag, so with both **releases** and **tags** each version is announced twice.");
+      }
       if (!channel && !store.getChannel(guildId)) {
         lines.push("No announcement channel is set yet. Use `/channel set` to choose one.");
       }
@@ -440,45 +461,69 @@ function createCommandHandler({
     }
   }
 
+  /** The watch a command is about: the one chosen, or the repository's only one. */
+  function pickWatch(guildId, repository, watch) {
+    const all = store.listRepositorySubscriptions(guildId, repository);
+    if (all.length === 0) {
+      throw new Error(`**${repository}** isn't being watched. Use \`/repo add\` first.`);
+    }
+    if (watch) {
+      const found = all.find((subscription) => subscription.watch === watch);
+      if (!found) {
+        throw new Error(`**${repository}** has no **${WATCH_NAMES[watch] ?? watch}** watch. It has: ${all.map((item) => WATCH_NAMES[item.watch] ?? item.watch).join(", ")}.`);
+      }
+      return { subscription: found, all };
+    }
+    if (all.length > 1) {
+      return { subscription: null, all };
+    }
+    return { subscription: all[0], all };
+  }
+
   async function handleSettings(interaction, repository) {
     const guildId = interaction.guildId;
-    const subscription = store.getSubscription(guildId, repository);
-    if (!subscription) {
-      await interaction.reply({
-        content: `**${repository}** isn't being monitored. Use \`/repo add\` first.`,
-        ephemeral: true,
-      });
-      return;
-    }
-
-    const changes = {};
-    const notes = [];
-    const watch = interaction.options.getString("watch");
+    const watchOption = interaction.options.getString("watch");
     const branchInput = interaction.options.getString("branch");
     const environmentInput = interaction.options.getString("environment");
     const channel = interaction.options.getChannel("channel");
     const role = interaction.options.getRole("ping_role");
     const prereleases = interaction.options.getBoolean("prereleases");
     const reset = interaction.options.getString("reset");
+    const anyChange = branchInput !== null || environmentInput !== null || channel || role || prereleases !== null || reset;
 
-    const newWatch = watch ?? subscription.watch;
-    let newBranch = subscription.branch;
-    if (branchInput !== null) {
-      newBranch = normalizeBranch(branchInput);
-    } else if (watch && watch !== "commits") {
-      newBranch = null;
+    const { subscription, all } = pickWatch(guildId, repository, watchOption);
+    if (!subscription) {
+      // Several watches and none chosen: show them all, or ask which to change.
+      const lines = all.map((item) => `• ${describeSubscription(item)}`);
+      await interaction.reply({
+        content: anyChange
+          ? `**${repository}** has several watches. Choose one with the \`watch\` option:\n${lines.join("\n")}`
+          : `**${repository}**:\n${lines.join("\n")}`,
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
+      return;
     }
-    if (branchInput !== null && newWatch !== "commits") {
-      throw new Error("`branch` only applies when `watch` is **Commits**.");
+    const watch = subscription.watch;
+
+    const changes = {};
+    const notes = [];
+    let newBranch = subscription.branch ?? null;
+    if (branchInput !== null) {
+      if (watch !== "commits") {
+        throw new Error("`branch` only applies to a **commits** watch.");
+      }
+      newBranch = normalizeBranch(branchInput);
     }
     let newEnvironment = subscription.environment ?? null;
     if (environmentInput !== null) {
+      if (watch !== "deployments") {
+        throw new Error("`environment` only applies to a **deployments** watch.");
+      }
       newEnvironment = normalizeEnvironment(environmentInput);
-    } else if (watch && !DEPLOYMENT_WATCHES.has(watch)) {
-      newEnvironment = null;
     }
-    if (environmentInput !== null && !DEPLOYMENT_WATCHES.has(newWatch)) {
-      throw new Error("`environment` only applies when `watch` includes **Deployments**.");
+    if (prereleases !== null && watch !== "releases") {
+      throw new Error("`prereleases` only applies to a **releases** watch.");
     }
     if (channel) {
       const problem = checkChannelPermissions(channel, interaction.client.user);
@@ -510,10 +555,9 @@ function createCommandHandler({
       changes.include_prereleases = prereleases;
     }
 
-    const watchChanged = newWatch !== subscription.watch
-      || newBranch !== subscription.branch
+    const targetChanged = newBranch !== (subscription.branch ?? null)
       || newEnvironment !== (subscription.environment ?? null);
-    if (Object.keys(changes).length === 0 && !watchChanged) {
+    if (Object.keys(changes).length === 0 && !targetChanged) {
       await interaction.reply({
         content: `**${repository}**: ${describeSubscription(subscription)}`,
         ephemeral: true,
@@ -524,18 +568,18 @@ function createCommandHandler({
 
     await interaction.deferReply({ ephemeral: true });
     try {
-      if (watchChanged) {
+      if (targetChanged) {
         const baseline = await createBaseline(github, {
           repository,
-          watch: newWatch,
+          watch,
           branch: newBranch,
           environment: newEnvironment,
         });
-        Object.assign(changes, { watch: newWatch, branch: newBranch, environment: newEnvironment, ...baseline });
-        notes.push("The watch target changed, so the current state was recorded as the new starting point.");
+        Object.assign(changes, { branch: newBranch, environment: newEnvironment, ...baseline });
+        notes.push("What's watched changed, so the current state was recorded as the new starting point.");
       }
-      store.updateSubscription(guildId, repository, changes);
-      const updated = store.getSubscription(guildId, repository);
+      store.updateSubscription(guildId, repository, watch, changes);
+      const updated = store.getSubscription(guildId, repository, watch);
       await interaction.editReply({
         content: [`Updated **${repository}**: ${describeSubscription(updated)}`, ...notes].join("\n"),
         allowedMentions: { parse: [] },
@@ -550,12 +594,22 @@ function createCommandHandler({
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === "list") {
-      const subscriptions = store.listSubscriptions(guildId);
-      const count = subscriptions.length;
+      const byRepository = new Map();
+      for (const subscription of store.listSubscriptions(guildId)) {
+        const key = subscription.repository.toLowerCase();
+        if (!byRepository.has(key)) {
+          byRepository.set(key, []);
+        }
+        byRepository.get(key).push(subscription);
+      }
+      const count = byRepository.size;
+      const lines = [...byRepository.values()].map((watches) => (watches.length === 1
+        ? `• \`${watches[0].repository}\`: ${describeSubscription(watches[0])}`
+        : [`• \`${watches[0].repository}\``, ...watches.map((item) => `  ◦ ${describeSubscription(item)}`)].join("\n")));
       await sendPages(interaction, paginate(
-        `Monitoring ${count} ${count === 1 ? "repository" : "repositories"}:\n`,
-        subscriptions.map((subscription) => `• \`${subscription.repository}\`: ${describeSubscription(subscription)}`),
-        "No repositories are being monitored. Use `/repo add` to add one.",
+        `Watching ${count} ${count === 1 ? "repository" : "repositories"}:\n`,
+        lines,
+        "No repositories are being watched. Use `/repo add` to add one.",
       ));
       return;
     }
@@ -569,13 +623,21 @@ function createCommandHandler({
     }
 
     if (subcommand === "remove") {
-      const removed = store.removeSubscription(guildId, repository);
-      await interaction.reply({
-        content: removed
-          ? `Stopped monitoring **${repository}**.`
-          : `**${repository}** wasn't being monitored.`,
-        ephemeral: true,
-      });
+      const watch = interaction.options.getString("watch");
+      const removed = store.removeSubscription(guildId, repository, watch);
+      const remaining = store.listRepositorySubscriptions(guildId, repository);
+      let content;
+      if (!removed) {
+        content = watch
+          ? `**${repository}** has no **${WATCH_NAMES[watch] ?? watch}** watch.`
+          : `**${repository}** wasn't being watched.`;
+      } else if (watch) {
+        content = `Stopped watching **${WATCH_NAMES[watch] ?? watch}** for **${repository}**.`
+          + (remaining.length ? ` Still watching: ${remaining.map((item) => WATCH_NAMES[item.watch] ?? item.watch).join(", ")}.` : "");
+      } else {
+        content = `Stopped watching **${repository}**${removed > 1 ? ` (${removed} watches)` : ""}.`;
+      }
+      await interaction.reply({ content, ephemeral: true });
       return;
     }
 
@@ -636,7 +698,8 @@ function createCommandHandler({
     const requested = interaction.options.getString("version")?.trim() || "latest";
     const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
 
-    const subscription = store.getSubscription?.(interaction.guildId, repository);
+    const subscription = store.getSubscription(interaction.guildId, repository, "releases")
+      ?? store.getSubscription(interaction.guildId, repository);
     const channelId = subscription?.channel_id || store.getChannel(interaction.guildId);
     if (!channelId) {
       await interaction.reply({

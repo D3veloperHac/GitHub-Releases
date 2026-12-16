@@ -246,7 +246,7 @@ test("commands add, configure, autocomplete and report status", async () => {
     options: { repository: "o/r", watch: "commits", branch: "main", ping_role: role },
   });
   await handle(interaction);
-  assert.match(interaction.replies[0], /Now monitoring \*\*o\/r\*\* \(commits on `main` · pings <@&role-1>\)/);
+  assert.match(interaction.replies[0], /Now watching \*\*o\/r\*\* \(commits on `main` · pings <@&role-1>\)/);
   assert.match(interaction.replies[0], /isn't mentionable/);
   assert.equal(store.getSubscription("g", "o/r").checkpoint, "f".repeat(40));
 
@@ -258,25 +258,37 @@ test("commands add, configure, autocomplete and report status", async () => {
   await handle(interaction);
   assert.match(interaction.replies[0], /@everyone/);
 
-  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "tags", reset: "ping_role", prereleases: false } });
+  // A second watch on the same repository.
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r", watch: "tags" } });
   await handle(interaction);
-  const updated = store.getSubscription("g", "o/r");
-  assert.equal(updated.watch, "tags");
-  assert.equal(updated.branch, null);
+  assert.match(interaction.replies[0], /Now watching \*\*o\/r\*\* \(tags\)\.\n.*\nIt also has: commits\./);
+  assert.equal(store.getSubscription("g", "o/r", "tags").checkpoint, JSON.stringify(["v1"]));
+
+  // With several watches, settings needs `watch` to change one.
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", reset: "ping_role" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /has several watches\. Choose one with the `watch` option/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "commits", reset: "ping_role", branch: "dev" } });
+  await handle(interaction);
+  const updated = store.getSubscription("g", "o/r", "commits");
+  assert.equal(updated.branch, "dev");
   assert.equal(updated.ping_role_id, null);
-  assert.equal(updated.include_prereleases, false);
-  assert.equal(updated.checkpoint, JSON.stringify(["v1"]));
   assert.match(interaction.replies[0], /new starting point/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "tags", prereleases: false } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /`prereleases` only applies to a \*\*releases\*\* watch/);
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r" } });
   await handle(interaction);
-  assert.equal(interaction.replies[0], "**o/r**: tags");
+  assert.equal(interaction.replies[0], "**o/r**:\n• tags\n• commits on `dev`");
 
   interaction = fakeInteraction({ commandName: "announce", autocomplete: { name: "repository", value: "O/" } });
   await handle(interaction);
   assert.deepEqual(interaction.replies[0], [{ name: "o/r", value: "o/r" }]);
 
-  store.recordCheck("g", "o/r", "GitHub API rate limit or permission error (403).", Date.now());
+  store.recordCheck(store.getSubscription("g", "o/r", "tags").id, "GitHub API rate limit or permission error (403).", Date.now());
   interaction = fakeInteraction({ commandName: "status" });
   await handle(interaction);
   assert.match(interaction.replies[0], /every 5 min/);
@@ -285,7 +297,14 @@ test("commands add, configure, autocomplete and report status", async () => {
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "list" });
   await handle(interaction);
-  assert.match(interaction.replies[0], /`o\/r`: tags/);
+  assert.match(interaction.replies[0], /Watching 1 repository:\n• `o\/r`\n  ◦ tags\n  ◦ commits on `dev`/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "remove", options: { repository: "o/r", watch: "tags" } });
+  await handle(interaction);
+  assert.equal(interaction.replies[0], "Stopped watching **tags** for **o/r**. Still watching: commits.");
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "remove", options: { repository: "o/r" } });
+  await handle(interaction);
+  assert.equal(interaction.replies[0], "Stopped watching **o/r**.");
 });
 
 test("/announce latest skips pre-releases unless asked", async () => {
@@ -425,13 +444,13 @@ test("the same error is logged once, and recovery is logged", async () => {
   await poller.poll();
   await poller.poll();
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /Couldn't check o\/r for server g: refused/);
+  assert.match(errors[0], /Couldn't check o\/r \(releases\) for server g: refused/);
   assert.equal(store.getSubscription("g", "o/r").last_error, "refused"); // /status still sees it
 
   fail = false;
   await poller.poll();
   await poller.poll();
-  assert.deepEqual(infos, ["o/r for server g is working again."]);
+  assert.deepEqual(infos, ["o/r (releases) for server g is working again."]);
   assert.equal(store.getSubscription("g", "o/r").last_error, null);
 });
 
@@ -488,49 +507,54 @@ test("successful deployments are announced once; failed, replaced and running on
   assert.deepEqual(JSON.parse(store.getSubscription("g", "o/site").checkpoint).pending, []);
 });
 
-test("releases + deployments watches both, and adding records a starting point for each", async () => {
+test("a repository can watch releases and deployments at the same time", async () => {
   const store = createStore(openDatabase(":memory:"));
   store.setChannel("g", "chan-1");
   const github = {
     getLatestRelease: async () => ({ id: 5 }),
     getDeployments: async () => [{ id: 40, environment: "github-pages" }],
+    getTags: async () => [{ name: "v5" }],
   };
   const handle = createCommandHandler({ store, github });
 
-  let interaction = fakeInteraction({
+  let interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r" } });
+  await handle(interaction);
+  interaction = fakeInteraction({
     commandName: "repo",
     subcommand: "add",
-    options: { repository: "o/r", watch: "releases+deployments", environment: "github-pages" },
+    options: { repository: "o/r", watch: "deployments", environment: "github-pages" },
   });
   await handle(interaction);
-  assert.match(interaction.replies[0], /Now monitoring \*\*o\/r\*\* \(releases \+ deployments to `github-pages`\)/);
-  const subscription = store.getSubscription("g", "o/r");
-  assert.equal(subscription.last_release_id, 5);
-  assert.deepEqual(JSON.parse(subscription.checkpoint), { last: 40, pending: [] });
+  assert.match(interaction.replies[0], /Now watching \*\*o\/r\*\* \(deployments to `github-pages`\)\.\n.*\nIt also has: releases\./);
+  assert.equal(store.getSubscription("g", "o/r", "releases").last_release_id, 5);
+  assert.deepEqual(JSON.parse(store.getSubscription("g", "o/r", "deployments").checkpoint), { last: 40, pending: [] });
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r", watch: "deployments" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /already has a \*\*deployments\*\* watch/);
 
   interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/x", environment: "production" } });
   await handle(interaction);
-  assert.match(interaction.replies[0], /`environment` only applies when `watch` includes \*\*Deployments\*\*/);
+  assert.match(interaction.replies[0], /`environment` only applies when `watch` is \*\*Deployments\*\*/);
 
-  // Switching to releases only clears the environment.
-  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "releases" } });
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r", watch: "tags" } });
   await handle(interaction);
-  assert.equal(store.getSubscription("g", "o/r").environment, null);
-  assert.equal(store.getSubscription("g", "o/r").watch, "releases");
+  assert.match(interaction.replies[0], /each version is announced twice/);
+  store.removeSubscription("g", "o/r", "tags");
 
-  // The poller checks both kinds.
-  store.updateSubscription("g", "o/r", { watch: "releases+deployments", checkpoint: JSON.stringify({ last: 40, pending: [] }) });
+  // Both watches are checked and announced.
   const channel = fakeChannel();
   const poller = createPoller({
     client: { channels: { fetch: async () => channel } },
     store,
     logger: quiet,
     github: {
-      getNewReleases: async () => [{ id: 6, tag_name: "v6", html_url: "https://github.com/o/r/releases/6" }],
+      getNewReleases: async (_repo, last) => [{ id: 6, tag_name: "v6", html_url: "https://github.com/o/r/releases/6" }].filter((release) => release.id > last),
       getDeployments: async () => [{ id: 41, environment: "github-pages" }, { id: 40, environment: "github-pages" }],
       getDeploymentStatuses: async () => [{ state: "success", environment_url: "https://o.github.io/r" }],
     },
   });
+  await poller.poll();
   await poller.poll();
   assert.deepEqual(channel.sent.map((message) => messageText(message).match(/^## \[(.+?)\]/m)[1]), ["o/r v6", "Deployed to github-pages"]);
 });

@@ -80,12 +80,13 @@ test("polling advances checkpoints after successful sends and does not repeat re
   const store = {
     getChannel: () => "channel-1",
     listAllSubscriptions: () => [{
+      id: 1,
       guild_id: "guild-1",
       repository: "owner/repo",
       last_release_id: checkpoint,
     }],
-    updateLastRelease: (_guildId, _repository, releaseId) => {
-      checkpoint = releaseId;
+    updateSubscriptionById: (_id, changes) => {
+      checkpoint = changes.last_release_id;
     },
   };
   const releases = [

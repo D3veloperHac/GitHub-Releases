@@ -5,8 +5,8 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Features
 
 - `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
-- Watch each repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **releases + deployments**, **tags**, or **commits** on a branch.
-- Per-repository options: skip pre-releases, ping a role, and post to a different channel.
+- Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, and **commits** on a branch. A repository can have several watches, each with its own settings.
+- Per-watch options: skip pre-releases, ping a role, and post to a different channel.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
 - Announcements use Discord's newer message layout (Components V2): a colored container with the repository, a linked title, release notes, a "View on GitHub" button, and download buttons for release files.
 - `/announce` posts a release on demand; `/status` shows when each repository was last checked and any errors.
@@ -43,7 +43,7 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/channel show` | Show the current announcement channel |
 | `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Begin monitoring a repository |
 | `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
-| `/repo remove repository:owner/name` | Stop monitoring a repository |
+| `/repo remove repository:owner/name [watch]` | Stop watching a repository, or just one of its watches |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [version] [prereleases] [ping_role]` | Post a release now (`version` is a tag or `latest`, the default; `latest` skips pre-releases unless `prereleases` is true) |
 | `/help` | Show what the bot does, its commands (clickable), and buttons to add the bot or join the support server. Anyone can use it |
@@ -51,8 +51,8 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 
 Options:
 
-- `watch`: `Releases` (default), `Deployments (website updates)`, `Releases + deployments`, `Tags`, or `Commits`. Each repository uses one mode. Changing it records the current state as the new starting point, so nothing old is announced.
-- `environment`: with a deployments mode, only announce deployments to this environment (for example `production` or `github-pages`). Deployments are announced once they succeed; failed deployments, and ones replaced before finishing, are skipped.
+- `watch`: `Releases` (default), `Deployments (website updates)`, `Tags`, or `Commits`. Run `/repo add` again with another `watch` to watch more things in the same repository; each watch has its own channel, ping role, and settings. In `/repo settings` and `/repo remove`, `watch` picks which watch to change or remove (`/repo remove` without it removes all of them). Adding a watch, or changing its branch or environment, records the current state as the starting point, so nothing old is announced. Watching both releases and tags announces each version twice.
+- `environment`: for a deployments watch, only announce deployments to this environment (for example `production` or `github-pages`). Deployments are announced once they succeed; failed deployments, and ones replaced before finishing, are skipped.
 - `branch`: the branch to watch in `Commits` mode (default: the repository's default branch). New commits are posted as one summary per check with a compare link.
 - `channel`: post this repository's announcements in a different channel than the server's default.
 - `ping_role`: a role to ping with each announcement. Other mentions in release notes are always blocked.
