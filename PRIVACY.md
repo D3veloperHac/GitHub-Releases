@@ -1,0 +1,58 @@
+# Privacy Policy
+
+_Last updated: December 16, 2026_
+
+This Privacy Policy explains what information the **GitHub Releases** Discord bot (“the bot”) collects, how it is used, and how you can have it deleted. The bot is operated by the owner of the [D3veloperHac/github-releases](https://github.com/D3veloperHac/github-releases) repository (“we”, “us”).
+
+## What we store
+
+The bot stores only what it needs to post announcements. For each Discord server (“server”) that uses it:
+
+| Data | Why |
+| --- | --- |
+| Server ID | To keep each server's settings separate |
+| Announcement channel IDs | To know where to post |
+| Role IDs chosen with `ping_role` | To ping that role in announcements |
+| GitHub repository names, and the watch mode and branch chosen for each | To know what to check |
+| The last release, tag, or commit already announced | To avoid announcing the same thing twice |
+| The time of the last check and the last error, if any | To show in `/status` |
+
+## What we don't store
+
+- We do **not** store messages, message content, usernames, user IDs, or member lists.
+- We do **not** read messages. The bot only receives slash commands and button clicks you send to it, and does not request the Message Content, Server Members, or Presence intents.
+- We do **not** sell, rent, or share data for advertising.
+
+## How data is used
+
+Stored data is used only to run the bot's features: checking the configured GitHub repositories and posting announcements in the configured channels.
+
+## Third parties
+
+- **GitHub:** the bot requests public information about the configured repositories (releases, tags, and commits) from the GitHub API. No Discord data is sent to GitHub.
+- **Discord:** the bot runs on Discord, and Discord's own [Privacy Policy](https://discord.com/privacy) applies to your use of Discord.
+- **Hosting:** the bot and its database run on a hosting provider (currently Bot-Hosting.net), which stores the data listed above on our behalf.
+
+## How long we keep data
+
+- Data is kept while the bot is in your server.
+- When the bot is removed from a server, all data for that server is **deleted automatically**. This includes removals that happen while the bot is offline: they are cleaned up the next time it starts.
+- Removing a repository with `/repo remove` deletes that repository's data for your server immediately.
+
+## Your choices and deletion
+
+- Server managers can view the stored repository settings with `/repo list` and `/status`, change them with `/repo settings`, and delete them with `/repo remove`.
+- To delete all data for a server, remove the bot from the server.
+- For any other request, including access or deletion requests, contact us through the support server linked from the bot's `/help` command, or by opening an issue on the [GitHub repository](https://github.com/D3veloperHac/github-releases/issues).
+
+## Security
+
+The data is stored in a database on the hosting provider and is accessible only to the bot and its operator. Bot and GitHub access tokens are kept private and are never shared.
+
+## Children
+
+The bot is meant for use on Discord, which requires users to meet its minimum age. We do not knowingly collect information about children.
+
+## Changes
+
+We may update this policy. Changes are published in this file, with the date at the top updated. Continuing to use the bot after a change means you accept the updated policy.

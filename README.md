@@ -74,3 +74,8 @@ docker run -d --name github-releases \
 ```
 
 Run a single bot instance against a given database. The bot polls every five minutes by default (minimum one minute), checks repositories independently, and advances each release checkpoint only after the announcement is sent.
+
+## Legal
+
+- [Terms of Service](TERMS.md)
+- [Privacy Policy](PRIVACY.md)
