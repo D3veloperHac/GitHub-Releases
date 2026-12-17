@@ -1,0 +1,33 @@
+<!DOCTYPE html><html><head><style>
+*{box-sizing:border-box;margin:0}
+body{width:1920px;height:1080px;overflow:hidden;font-family:"gg sans","Noto Sans",system-ui,sans-serif;
+ background:#5865F2;position:relative;color:#fff}
+.glow{position:absolute;inset:0;background:radial-gradient(circle at 85% 20%,rgba(255,255,255,.18),transparent 45%),radial-gradient(circle at 10% 100%,rgba(0,0,0,.18),transparent 50%)}
+.dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.12) 2px,transparent 2px);background-size:48px 48px;mask-image:linear-gradient(90deg,transparent,black 70%)}
+.wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:90px;padding:0 100px}
+.text{width:640px}
+.text h1{font-size:92px;line-height:1.02;font-weight:800;letter-spacing:-1.5px}
+.text p{margin-top:28px;font-size:36px;line-height:1.35;color:rgba(255,255,255,.85)}
+.card{width:840px;background:#313338;border-radius:22px;padding:34px;box-shadow:0 40px 80px rgba(0,0,0,.35)}
+.row{display:flex;gap:22px}
+.av{width:76px;height:76px;border-radius:50%;background:#5865F2;flex:none;display:flex;align-items:center;justify-content:center}
+.name{font-size:30px;font-weight:700;color:#f2f3f5}.app{background:#5865F2;font-size:18px;padding:3px 9px;border-radius:5px;margin-left:10px;vertical-align:4px;font-weight:700}
+.time{color:#949ba4;font-size:22px;margin-left:10px;font-weight:400}
+.box{margin-top:16px;background:#2b2d31;border-left:6px solid #23A55A;border-radius:10px;padding:26px 28px}
+.repo{color:#b5bac1;font-size:24px}
+.title{color:#00a8fc;font-size:40px;font-weight:700;margin:6px 0 10px}
+.notes{color:#dbdee1;font-size:25px;line-height:1.5}
+.btns{display:flex;gap:14px;margin-top:22px}
+.btn{white-space:nowrap;background:#4e5058;border-radius:8px;padding:12px 18px;font-size:23px;font-weight:600;color:#fff}
+.btn small{color:#b5bac1;font-weight:400;margin-left:6px}
+</style></head><body><div class="glow"></div><div class="dots"></div>
+<div class="wrap">
+ <div class="text"><h1>Never miss a release.</h1><p>GitHub releases, deployments, tags and commits, posted in your server automatically.</p></div>
+ <div class="card"><div class="row">
+  <div class="av"><svg width="46" height="46" viewBox="0 0 1024 1024"><g fill="#fff"><path d="M286 410 Q256 410 256 440 V584 Q256 614 286 614 H356 L604 742 Q656 768 656 712 V312 Q656 256 604 282 L356 410 Z" stroke="#fff" stroke-width="40" stroke-linejoin="round"/><path d="M318 640 H420 L452 760 Q460 792 428 792 H384 Q360 792 352 768 Z" stroke="#fff" stroke-width="24" stroke-linejoin="round"/><path d="M724 420 Q768 512 724 604" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round"/><path d="M790 352 Q868 512 790 672" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round"/></g></svg></div>
+  <div style="flex:1"><div class="name">GitHub Releases<span class="app">✓ APP</span><span class="time">Today at 12:00</span></div>
+   <div class="box"><div class="repo">your-org/your-app</div><div class="title">v2.4.0 is out</div>
+    <div class="notes">• Dark mode  • Faster startup  • Bug fixes</div>
+    <div class="btns"><div class="btn">Windows <small>48 MB</small></div><div class="btn">macOS <small>52 MB</small></div><div class="btn">Linux <small>45 MB</small></div></div>
+   </div></div></div></div>
+</div></body></html>
