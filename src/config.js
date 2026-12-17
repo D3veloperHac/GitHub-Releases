@@ -48,6 +48,8 @@ module.exports = {
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,
   // Servers allowed to watch private repositories the GitHub token can see.
   privateRepositoryServers: discordIdList("PRIVATE_REPO_SERVERS"),
+  // Show "Watching N repos" as the bot's status. Off unless set to true.
+  showStatus: process.env.SHOW_STATUS?.trim().toLowerCase() === "true",
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),

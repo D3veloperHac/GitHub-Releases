@@ -76,10 +76,10 @@ async function main() {
     });
   });
 
-  // Status: "Watching 12 repos". Only sent when the number changes.
+  // Status: "Watching 12 repos", when SHOW_STATUS=true. Only sent when the number changes.
   let shownRepositoryCount = null;
   function updatePresence() {
-    if (!client.isReady()) {
+    if (!config.showStatus || !client.isReady()) {
       return;
     }
     let count;
