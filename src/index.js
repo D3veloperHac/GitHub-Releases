@@ -1,6 +1,7 @@
 const {
   Client,
   Events,
+  ActivityType,
   GatewayIntentBits,
   MessageFlags,
   REST,
@@ -11,6 +12,11 @@ const { createGitHubClient } = require("./github");
 const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, createCommandHandler, inviteUrl } = require("./commands");
 const { sendWelcome } = require("./welcome");
 const { serverLabel } = require("./serverLabel");
+
+/** Different repositories watched across all servers (names are case-insensitive). */
+function countRepositories(subscriptions) {
+  return new Set(subscriptions.map((subscription) => subscription.repository.toLowerCase())).size;
+}
 const { createPoller } = require("./poller");
 
 const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
@@ -55,7 +61,7 @@ async function main() {
     if (!interaction.isChatInputCommand()) {
       return;
     }
-    void handleCommand(interaction).catch((error) => {
+    void handleCommand(interaction).then(updatePresence, (error) => {
       console.error(`Command failed: ${error.message}`);
       const response = { content: "Something went wrong while handling that command.", flags: MessageFlags.Ephemeral };
       if (interaction.deferred || interaction.replied) {
@@ -70,6 +76,29 @@ async function main() {
     });
   });
 
+  // Status: "Watching 12 repos". Only sent when the number changes.
+  let shownRepositoryCount = null;
+  function updatePresence() {
+    if (!client.isReady()) {
+      return;
+    }
+    let count;
+    try {
+      count = countRepositories(store.listAllSubscriptions());
+    } catch (error) {
+      console.error(`Couldn't update the status: ${error.message}`);
+      return;
+    }
+    if (count === shownRepositoryCount) {
+      return;
+    }
+    shownRepositoryCount = count;
+    client.user.setPresence({
+      activities: [{ type: ActivityType.Watching, name: `${count} repo${count === 1 ? "" : "s"}` }],
+      status: "online",
+    });
+  }
+
   client.on(Events.GuildCreate, (guild) => {
     void sendWelcome(guild, buildWelcomeMessage(commandIds, { supportServerUrl: config.supportServerUrl }))
       .catch((error) => console.error(`Couldn't welcome server ${serverLabel(guild.name, guild.id)}: ${error.message}`));
@@ -83,6 +112,7 @@ async function main() {
     }
     try {
       const removed = store.removeGuild(guild.id);
+      updatePresence();
       console.info(`Removed from server ${serverLabel(guild.name, guild.id)}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
     } catch (error) {
       console.error(`Couldn't delete data for server ${serverLabel(guild.name, guild.id)}: ${error.message}`);
@@ -143,7 +173,7 @@ async function main() {
           avatarUrl: readyClient.user.displayAvatarURL({ size: 256 }),
           summary: BOT_SUMMARY,
           servers: readyClient.guilds.cache.size,
-          repositories: new Set(store.listAllSubscriptions().map((subscription) => subscription.repository.toLowerCase())).size,
+          repositories: countRepositories(store.listAllSubscriptions()),
           uptimeMs: Date.now() - startedAt,
           lastCheckAt: poller?.status().lastPollFinishedAt ?? null,
           pollIntervalMs: config.pollIntervalSeconds * 1000,
@@ -181,8 +211,9 @@ async function main() {
     }
 
     poller = createPoller({ client, store, github, canUsePrivateRepositories });
+    updatePresence();
     void poller.poll();
-    pollTimer = setInterval(() => void poller.poll(), config.pollIntervalSeconds * 1000);
+    pollTimer = setInterval(() => void poller.poll().then(updatePresence), config.pollIntervalSeconds * 1000);
     pollTimer.unref();
   });
 
