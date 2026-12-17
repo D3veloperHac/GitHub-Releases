@@ -153,6 +153,15 @@ function createGitHubClient(token) {
       return statuses;
     },
 
+    /** Basic repository details; `private` says whether it's private. */
+    async getRepository(repository) {
+      const info = await request(repository, new URL(`${API_ROOT}/repos/${repository}`));
+      if (typeof info !== "object" || info === null || typeof info.private !== "boolean") {
+        throw new Error(`GitHub returned an unexpected repository response for ${repository}.`);
+      }
+      return info;
+    },
+
     /** Commits between two commits (oldest first, up to 250), for a deployment's changelog. */
     async compareCommits(repository, base, head) {
       const url = new URL(`${API_ROOT}/repos/${repository}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);

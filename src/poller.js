@@ -136,7 +136,23 @@ function createSharedGitHub(github) {
   };
 }
 
-function createPoller({ client, store, github: baseGitHub, logger = console }) {
+const VISIBILITY_TTL_MS = 60 * 60 * 1000;
+
+function createPoller({ client, store, github: baseGitHub, logger = console, canUsePrivateRepositories = () => false }) {
+  // Whether each repository is private, rechecked hourly, so a repository that
+  // turns private stops being announced in servers that may not see it.
+  const visibility = new Map();
+  async function isPrivate(repository) {
+    const key = repository.toLowerCase();
+    const cached = visibility.get(key);
+    if (cached && Date.now() - cached.at < VISIBILITY_TTL_MS) {
+      return cached.private;
+    }
+    const info = await baseGitHub.getRepository(repository);
+    visibility.set(key, { private: info.private, at: Date.now() });
+    return info.private;
+  }
+
   let github = baseGitHub;
   let currentPoll = null;
   const status = { lastPollStartedAt: null, lastPollFinishedAt: null };
@@ -197,6 +213,10 @@ function createPoller({ client, store, github: baseGitHub, logger = console }) {
     }
 
     try {
+      if (!canUsePrivateRepositories(guildId) && await isPrivate(repository)) {
+        record(subscription, `Repository ${repository} was not found or is not accessible.`);
+        return;
+      }
       const channel = await client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== "function") {
         record(subscription, "The announcement channel is unavailable.");

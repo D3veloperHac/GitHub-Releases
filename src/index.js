@@ -8,7 +8,8 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { BOT_SUMMARY, COMMAND_HELP, commands, createCommandHandler, inviteUrl } = require("./commands");
+const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, createCommandHandler, inviteUrl } = require("./commands");
+const { sendWelcome } = require("./welcome");
 const { createPoller } = require("./poller");
 
 const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
@@ -23,6 +24,8 @@ async function main() {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   let poller = null;
   let commandIds = {};
+  const privateServers = new Set(config.privateRepositoryServers);
+  const canUsePrivateRepositories = (guildId) => privateServers.has(guildId);
   const handleCommand = createCommandHandler({
     store,
     github,
@@ -32,6 +35,7 @@ async function main() {
     supportServerUrl: config.supportServerUrl,
     pollIntervalSeconds: config.pollIntervalSeconds,
     hasGithubToken: Boolean(config.githubToken),
+    canUsePrivateRepositories,
   });
   let pollTimer = null;
   let webServer = null;
@@ -65,6 +69,11 @@ async function main() {
     });
   });
 
+  client.on(Events.GuildCreate, (guild) => {
+    void sendWelcome(guild, buildWelcomeMessage(commandIds, { supportServerUrl: config.supportServerUrl }))
+      .catch((error) => console.error(`Couldn't welcome server ${guild.id}: ${error.message}`));
+  });
+
   // Delete a server's data when the bot is removed from it. An unavailable
   // guild means a Discord outage, not a removal, so it's kept.
   client.on(Events.GuildDelete, (guild) => {
@@ -84,6 +93,14 @@ async function main() {
     console.info(config.githubToken
       ? "GitHub token: set (5,000 requests an hour)."
       : "GitHub token: NOT set. GitHub allows only 60 requests an hour; set GITHUB_TOKEN to avoid rate limits.");
+    if (config.githubToken) {
+      console.info(config.privateRepositoryServers.length
+        ? `Private repositories: allowed in ${config.privateRepositoryServers.length} server(s) (PRIVATE_REPO_SERVERS); other servers can only watch public ones.`
+        : "Private repositories: off (only public repositories can be watched). Set PRIVATE_REPO_SERVERS to allow them in your own servers.");
+    }
+    if (config.dashboardPassword && config.dashboardPassword.length < 16) {
+      console.warn("DASHBOARD_PASSWORD is short. Use at least 16 random characters.");
+    }
 
     // Clean up servers the bot was removed from while it was offline.
     const currentGuildIds = new Set(readyClient.guilds.cache.keys());
@@ -161,7 +178,7 @@ async function main() {
       });
     }
 
-    poller = createPoller({ client, store, github });
+    poller = createPoller({ client, store, github, canUsePrivateRepositories });
     void poller.poll();
     pollTimer = setInterval(() => void poller.poll(), config.pollIntervalSeconds * 1000);
     pollTimer.unref();

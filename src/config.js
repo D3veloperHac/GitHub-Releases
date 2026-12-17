@@ -32,10 +32,22 @@ function optionalDiscordInvite(name) {
   return value;
 }
 
+function discordIdList(name) {
+  const ids = (process.env[name] ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  for (const id of ids) {
+    if (!/^\d{15,22}$/.test(id)) {
+      throw new Error(`${name} must be a comma-separated list of server IDs.`);
+    }
+  }
+  return ids;
+}
+
 module.exports = {
   discordToken: required("DISCORD_TOKEN"),
   discordClientId: required("DISCORD_CLIENT_ID"),
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,
+  // Servers allowed to watch private repositories the GitHub token can see.
+  privateRepositoryServers: discordIdList("PRIVATE_REPO_SERVERS"),
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),

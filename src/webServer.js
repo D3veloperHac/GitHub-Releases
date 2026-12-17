@@ -2,6 +2,12 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 
 const VOTE_PATH = "/votes/discordbotlist";
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_LOGINS = 10;
+const BASE_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+};
 const MAX_BODY_BYTES = 10_000;
 
 function sameSecret(given, expected) {
@@ -174,7 +180,12 @@ ${data.avatarUrl ? `<meta property="og:image" content="${escapeHtml(data.avatarU
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
 function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, log = console }) {
+  // Wrong dashboard passwords per address, to slow down guessing.
+  const failedLogins = new Map();
   const server = http.createServer((request, response) => {
+    for (const [name, value] of Object.entries(BASE_HEADERS)) {
+      response.setHeader(name, value);
+    }
     const finish = (status, text = "", headers = {}) => {
       response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", ...headers });
       response.end(text);
@@ -206,7 +217,19 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
       if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
       const [scheme, encoded] = String(request.headers.authorization ?? "").split(" ");
       const password = scheme === "Basic" && encoded ? Buffer.from(encoded, "base64").toString("utf8").split(":").slice(1).join(":") : "";
+      const address = request.socket.remoteAddress ?? "unknown";
+      const now = Date.now();
+      const failures = (failedLogins.get(address) ?? []).filter((time) => now - time < LOGIN_WINDOW_MS);
+      if (failures.length >= MAX_FAILED_LOGINS) {
+        failedLogins.set(address, failures);
+        return finish(429, "Too many wrong passwords. Try again in 15 minutes.", { "Retry-After": String(LOGIN_WINDOW_MS / 1000) });
+      }
       if (!sameSecret(password, dashboardPassword)) {
+        if (password) {
+          failures.push(now);
+          failedLogins.set(address, failures);
+          if (failedLogins.size > 10_000) failedLogins.clear();
+        }
         return finish(401, "Enter the dashboard password (any username).", { "WWW-Authenticate": 'Basic realm="Dashboard", charset="UTF-8"' });
       }
       Promise.resolve(getDashboardData())
@@ -227,6 +250,11 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
     }
     finish(404, "Not found");
   });
+  // Drop slow or idle connections instead of holding them open.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 50;
   server.on("error", (error) => log.error(`Web server error: ${error.message}`));
   server.listen(port, () => {
     const parts = [];

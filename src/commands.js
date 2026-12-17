@@ -1,5 +1,6 @@
 const {
   ChannelType,
+  InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -105,6 +106,8 @@ function addSubscriptionSettingOptions(builder, watchDescription) {
 const commands = [
   new SlashCommandBuilder()
     .setName("repo")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
     .setDescription("Manage repositories monitored for releases")
     .addSubcommand((subcommand) =>
       addSubscriptionSettingOptions(
@@ -143,6 +146,8 @@ const commands = [
     ),
   new SlashCommandBuilder()
     .setName("channel")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
     .setDescription("Configure the release announcement channel")
     .addSubcommand((subcommand) =>
       subcommand
@@ -162,6 +167,8 @@ const commands = [
   addRepositoryOption(
     new SlashCommandBuilder()
       .setName("announce")
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+      .setContexts(InteractionContextType.Guild)
       .setDescription("Post an announcement now: a release, tag, commit or deployment"),
     { autocomplete: true },
   )
@@ -189,6 +196,8 @@ const commands = [
     ),
   new SlashCommandBuilder()
     .setName("status")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
     .setDescription("Show when repositories were last checked and any errors"),
   new SlashCommandBuilder()
     .setName("help")
@@ -254,6 +263,26 @@ function buildHelpMessage(commandIds = {}, { clientId = null, supportServerUrl =
     ...(buttons.length ? [{ type: 1, components: buttons }] : []),
   ]);
   return { ...message, flags: message.flags | MessageFlags.Ephemeral };
+}
+
+/** The message posted when the bot joins a server. */
+function buildWelcomeMessage(commandIds = {}, { supportServerUrl = null } = {}) {
+  const buttons = [
+    supportServerUrl ? linkButton("Join support server", supportServerUrl) : null,
+  ].filter(Boolean);
+  return v2Message(0x5865f2, [
+    text(`## Thanks for adding GitHub Releases!\n${BOT_SUMMARY}`),
+    separator(),
+    text([
+      "### Get started",
+      `1. ${commandMention("channel set", commandIds)} to choose where announcements go`,
+      `2. ${commandMention("repo add", commandIds)} to watch a repository (pick releases, deployments, tags or commits)`,
+      `3. That's it. New activity is posted automatically. Use ${commandMention("announce", commandIds)} to post something right away.`,
+      "",
+      `-# Setup commands need the **Manage Server** permission. See ${commandMention("help", commandIds)} for everything else.`,
+    ].join("\n")),
+    ...(buttons.length ? [{ type: 1, components: buttons }] : []),
+  ]);
 }
 
 function normalizeRepository(input) {
@@ -361,8 +390,14 @@ async function ensureManager(interaction) {
 }
 
 /** Returns an error message if the bot can't post in the channel, otherwise null. */
-function checkChannelPermissions(channel, botUser) {
-  const permissions = channel.permissionsFor?.(botUser);
+function checkChannelPermissions(channel, interaction) {
+  // The person must be able to post there themselves, so Manage Server alone
+  // can't be used to post in channels they're kept out of.
+  const memberPermissions = interaction.member ? channel.permissionsFor?.(interaction.member) : null;
+  if (!memberPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+    return `You need to be able to view and send messages in <#${channel.id}> to choose it.`;
+  }
+  const permissions = channel.permissionsFor?.(interaction.client.user);
   const required = [
     PermissionFlagsBits.ViewChannel,
     PermissionFlagsBits.SendMessages,
@@ -385,6 +420,11 @@ function checkPingRole(role, interaction) {
   if (role.managed) {
     throw new Error(`**${role.name}** is managed by an integration and can't be pinged. Pick another role.`);
   }
+  if (role.mentionable === false && !interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone)) {
+    // Otherwise someone without that permission could use the bot to ping a
+    // role they aren't allowed to ping themselves.
+    throw new Error(`**${role.name}** isn't mentionable, and you don't have the **Mention @everyone, @here, and All Roles** permission. Pick a mentionable role, or ask someone with that permission.`);
+  }
   const canMentionAll = interaction.appPermissions?.has(PermissionFlagsBits.MentionEveryone);
   const warning = role.mentionable === false && !canMentionAll
     ? `Note: **${role.name}** isn't mentionable, so members won't be notified. Turn on "Allow anyone to @mention this role" in its settings, or give me the **Mention @everyone, @here, and All Roles** permission.`
@@ -401,9 +441,25 @@ function createCommandHandler({
   supportServerUrl = null,
   pollIntervalSeconds = 300,
   hasGithubToken = false,
+  canUsePrivateRepositories = () => false,
 }) {
+  /**
+   * The bot's GitHub token may see private repositories. Only servers the bot
+   * owner trusts may use those; everyone else gets the same answer as for a
+   * repository that doesn't exist, so private names aren't revealed.
+   */
+  async function checkRepositoryAllowed(guildId, repository) {
+    if (canUsePrivateRepositories(guildId)) {
+      return;
+    }
+    const info = await github.getRepository(repository);
+    if (info.private) {
+      throw new Error(`Repository ${repository} was not found or is not accessible.`);
+    }
+  }
+
   async function handleAutocomplete(interaction) {
-    if (!interaction.inGuild()) {
+    if (!interaction.inGuild() || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       await interaction.respond([]);
       return;
     }
@@ -433,7 +489,7 @@ function createCommandHandler({
       includePrereleases: interaction.options.getBoolean("prereleases") ?? true,
     };
     if (settings.channel) {
-      const problem = checkChannelPermissions(settings.channel, interaction.client.user);
+      const problem = checkChannelPermissions(settings.channel, interaction);
       if (problem) {
         throw new Error(problem);
       }
@@ -519,6 +575,12 @@ function createCommandHandler({
 
   async function addWatches(interaction, repository, watches, settings) {
     const guildId = interaction.guildId;
+    try {
+      await checkRepositoryAllowed(guildId, repository);
+    } catch (error) {
+      await interaction.editReply({ content: `Couldn't add **${repository}**: ${error.message}`, components: [] });
+      return;
+    }
     const others = store.listRepositorySubscriptions(guildId, repository).map((item) => item.watch);
     const lines = [];
     const added = [];
@@ -629,7 +691,7 @@ function createCommandHandler({
       throw new Error("`prereleases` only applies to a **releases** watch.");
     }
     if (channel) {
-      const problem = checkChannelPermissions(channel, interaction.client.user);
+      const problem = checkChannelPermissions(channel, interaction);
       if (problem) {
         throw new Error(problem);
       }
@@ -763,7 +825,7 @@ function createCommandHandler({
     const subcommand = interaction.options.getSubcommand();
     if (subcommand === "set") {
       const channel = interaction.options.getChannel("channel", true);
-      const problem = checkChannelPermissions(channel, interaction.client.user);
+      const problem = checkChannelPermissions(channel, interaction);
       if (problem) {
         await interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
         return;
@@ -819,6 +881,7 @@ function createCommandHandler({
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
+      await checkRepositoryAllowed(interaction.guildId, repository);
       const built = await buildAnnouncement(repository, watch, {
         requested, includePrereleases, pingRoleId, subscription,
       });
@@ -940,6 +1003,7 @@ function createCommandHandler({
 
 module.exports = {
   BOT_SUMMARY,
+  buildWelcomeMessage,
   COMMAND_HELP,
   buildHelpMessage,
   inviteUrl,

@@ -97,7 +97,7 @@ test("polling advances checkpoints after successful sends and does not repeat re
     getNewReleases: async (_repository, lastReleaseId) =>
       releases.filter((release) => release.id > lastReleaseId),
   };
-  const poller = createPoller({ client, store, github, logger: { info() {}, error() {} } });
+  const poller = createPoller({ canUsePrivateRepositories: () => true, client, store, github, logger: { info() {}, error() {} } });
 
   await poller.poll();
   await poller.poll();

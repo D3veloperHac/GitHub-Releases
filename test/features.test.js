@@ -53,7 +53,7 @@ function setup({ channel = fakeChannel(), github = {} } = {}) {
   const store = createStore(openDatabase(":memory:"));
   store.setChannel("g", "chan-1");
   const client = { channels: { fetch: async () => channel } };
-  const poller = createPoller({ client, store, github, logger: quiet });
+  const poller = createPoller({ canUsePrivateRepositories: () => true, client, store, github, logger: quiet });
   return { store, poller, channel };
 }
 
@@ -123,7 +123,7 @@ test("a repository's own channel overrides the server channel", async () => {
   store.setChannel("g", "server-chan");
   store.addSubscription("g", "o/r", 4, { channelId: "repo-chan" });
   const channel = fakeChannel();
-  const poller = createPoller({
+  const poller = createPoller({ canUsePrivateRepositories: () => true,
     client: { channels: { fetch: async (id) => { fetched.push(id); return channel; } } },
     store,
     github: { getNewReleases: async () => [{ id: 5, tag_name: "v5" }] },
@@ -257,7 +257,7 @@ test("commands add, configure, autocomplete and report status", async () => {
     getTags: async () => [{ name: "v1" }],
     getLatestRelease: async () => ({ id: 9 }),
   };
-  const handle = createCommandHandler({ store, github, pollIntervalSeconds: 300 });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github, pollIntervalSeconds: 300 });
   const role = { id: "role-1", name: "Updates", mentionable: false, managed: false };
 
   let interaction = fakeInteraction({
@@ -333,7 +333,7 @@ test("/announce latest skips pre-releases unless asked", async () => {
   store.setChannel("g", "chan-1");
   const calls = [];
   const github = { getLatestRelease: async (_repo, options) => { calls.push(options); return { id: 1, tag_name: "v1" }; } };
-  const handle = createCommandHandler({ store, github });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github });
   await handle(fakeInteraction({ commandName: "announce", options: { repository: "o/r" } }));
   await handle(fakeInteraction({ commandName: "announce", options: { repository: "o/r", prereleases: true } }));
   assert.deepEqual(calls, [{ includePrereleases: false }, { includePrereleases: true }]);
@@ -387,7 +387,7 @@ test("/help uses the new layout with clickable commands and invite buttons", asy
   assert.match(messageText(buildHelpMessage({})), /^\/help$/m);
 
   const replies = [];
-  const handle = createCommandHandler({
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true,
     store: createStore(openDatabase(":memory:")),
     github: {},
     getCommandIds: () => ids,
@@ -421,7 +421,7 @@ test("a repository watched by several servers is checked on GitHub only once per
       fetch: async (id) => ({ id, isTextBased: () => true, send: async () => { sentTo.push(id); return {}; } }),
     },
   };
-  const poller = createPoller({ client, store, github, logger: quiet });
+  const poller = createPoller({ canUsePrivateRepositories: () => true, client, store, github, logger: quiet });
 
   await poller.poll();
   assert.deepEqual(calls, [["commits", "o/c", "main"], ["releases", "o/r", 1]]);
@@ -454,7 +454,7 @@ test("the same error is logged once, and recovery is logged", async () => {
   const store = createStore(openDatabase(":memory:"));
   store.setChannel("g", "chan-1");
   store.addSubscription("g", "o/r", 1);
-  const poller = createPoller({
+  const poller = createPoller({ canUsePrivateRepositories: () => true,
     client: { channels: { fetch: async () => fakeChannel() } },
     store,
     github: { getNewReleases: async () => { if (fail) throw new Error("refused"); return []; } },
@@ -536,7 +536,7 @@ test("a repository can watch releases and deployments at the same time", async (
     getDeployments: async () => [{ id: 40, environment: "github-pages" }],
     getTags: async () => [{ name: "v5" }],
   };
-  const handle = createCommandHandler({ store, github });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github });
 
   let interaction = fakeInteraction({ commandName: "repo", subcommand: "add", options: { repository: "o/r" } });
   await handle(interaction);
@@ -565,7 +565,7 @@ test("a repository can watch releases and deployments at the same time", async (
 
   // Both watches are checked and announced.
   const channel = fakeChannel();
-  const poller = createPoller({
+  const poller = createPoller({ canUsePrivateRepositories: () => true,
     client: { channels: { fetch: async () => channel } },
     store,
     logger: quiet,
@@ -590,7 +590,7 @@ test("/repo add can add several watches from the menu", async () => {
     getDeployments: async () => [],
     getTags: async () => [],
   };
-  const handle = createCommandHandler({ store, github });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github });
 
   let interaction = fakeInteraction({
     commandName: "repo", subcommand: "add",
@@ -633,7 +633,7 @@ test("/announce can post each kind of watch", async () => {
     },
     getDeploymentStatuses: async (repo, id) => [{ state: id === 2 ? "failure" : "success", environment_url: "https://x.dev" }],
   };
-  const handle = createCommandHandler({ store, github });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github });
 
   let interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "tags", version: "v1" } });
   await handle(interaction);
