@@ -1,3 +1,4 @@
+const { serverLabel } = require("./serverLabel");
 const { Routes } = require("discord.js");
 
 // Fields Discord fills in with a default when a command leaves them out. They are
@@ -87,7 +88,7 @@ function commandsMatch(wanted, existing) {
  * when guildId is set, otherwise everywhere), and removes copies left in the other
  * place so nothing shows up twice. Only writes to Discord when something differs.
  */
-async function syncCommands({ rest, clientId, guildId = null, guildIds = [], commands, log = console }) {
+async function syncCommands({ rest, clientId, guildId = null, guildIds = [], guildNames = new Map(), commands, log = console }) {
   const wanted = commands.map((command) => (typeof command.toJSON === "function" ? command.toJSON() : command));
   const target = guildId ? Routes.applicationGuildCommands(clientId, guildId) : Routes.applicationCommands(clientId);
   const where = guildId ? "the configured server" : "all servers";
@@ -108,7 +109,7 @@ async function syncCommands({ rest, clientId, guildId = null, guildIds = [], com
     ? [{ route: Routes.applicationCommands(clientId), label: "global" }]
     : guildIds
         .filter(Boolean)
-        .map((id) => ({ route: Routes.applicationGuildCommands(clientId, id), label: `server ${id}` }));
+        .map((id) => ({ route: Routes.applicationGuildCommands(clientId, id), label: `server ${serverLabel(guildNames.get(id), id)}` }));
 
   let duplicates = 0;
   let leftovers = 0;

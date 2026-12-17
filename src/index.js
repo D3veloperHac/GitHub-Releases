@@ -10,6 +10,7 @@ const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
 const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, createCommandHandler, inviteUrl } = require("./commands");
 const { sendWelcome } = require("./welcome");
+const { serverLabel } = require("./serverLabel");
 const { createPoller } = require("./poller");
 
 const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
@@ -71,7 +72,7 @@ async function main() {
 
   client.on(Events.GuildCreate, (guild) => {
     void sendWelcome(guild, buildWelcomeMessage(commandIds, { supportServerUrl: config.supportServerUrl }))
-      .catch((error) => console.error(`Couldn't welcome server ${guild.id}: ${error.message}`));
+      .catch((error) => console.error(`Couldn't welcome server ${serverLabel(guild.name, guild.id)}: ${error.message}`));
   });
 
   // Delete a server's data when the bot is removed from it. An unavailable
@@ -82,9 +83,9 @@ async function main() {
     }
     try {
       const removed = store.removeGuild(guild.id);
-      console.info(`Removed from server ${guild.id}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
+      console.info(`Removed from server ${serverLabel(guild.name, guild.id)}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
     } catch (error) {
-      console.error(`Couldn't delete data for server ${guild.id}: ${error.message}`);
+      console.error(`Couldn't delete data for server ${serverLabel(guild.name, guild.id)}: ${error.message}`);
     }
   });
 
@@ -116,6 +117,7 @@ async function main() {
         clientId: config.discordClientId,
         guildId: config.discordGuildId,
         guildIds: [...readyClient.guilds.cache.keys()],
+        guildNames: new Map(readyClient.guilds.cache.map((guild) => [guild.id, guild.name])),
         commands,
       });
     } catch (error) {

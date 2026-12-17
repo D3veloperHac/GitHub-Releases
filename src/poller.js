@@ -1,3 +1,4 @@
+const { serverLabel } = require("./serverLabel");
 const { ChannelType } = require("discord.js");
 const {
   createCommitsMessage,
@@ -142,6 +143,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
   // Whether each repository is private, rechecked hourly, so a repository that
   // turns private stops being announced in servers that may not see it.
   const visibility = new Map();
+  const serverName = (guildId) => serverLabel(client.guilds?.cache?.get(guildId)?.name, guildId);
   async function isPrivate(repository) {
     const key = repository.toLowerCase();
     const cached = visibility.get(key);
@@ -197,10 +199,10 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     const previous = loggedErrors.get(key);
     if (error && error !== previous) {
       loggedErrors.set(key, error);
-      logger.error(`Couldn't check ${repository} (${watch}) for server ${guildId}: ${error} (This is logged once until it changes; see /status.)`);
+      logger.error(`Couldn't check ${repository} (${watch}) for server ${serverName(guildId)}: ${error} (This is logged once until it changes; see /status.)`);
     } else if (!error && previous) {
       loggedErrors.delete(key);
-      logger.info(`${repository} (${watch}) for server ${guildId} is working again.`);
+      logger.info(`${repository} (${watch}) for server ${serverName(guildId)} is working again.`);
     }
   }
 
@@ -252,7 +254,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
         await sendAnnouncement(channel, createReleaseMessage(repository, release, {
           pingRoleId: subscription.ping_role_id,
         }), logger);
-        logger.info(`Announced ${repository} ${release.tag_name || release.id} in server ${guildId}.`);
+        logger.info(`Announced ${repository} ${release.tag_name || release.id} in server ${serverName(guildId)}.`);
       }
       store.updateSubscriptionById(subscription.id, { last_release_id: release.id });
     }
@@ -280,7 +282,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
       }), logger);
       seenSet.add(tag.name);
       store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify([...seenSet]) });
-      logger.info(`Announced tag ${repository} ${tag.name} in server ${guildId}.`);
+      logger.info(`Announced tag ${repository} ${tag.name} in server ${serverName(guildId)}.`);
     }
     store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify(names) });
   }
@@ -324,7 +326,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
           pingRoleId: subscription.ping_role_id,
           changes: await getDeploymentChanges(github, repository, deployment, deployments, logger),
         }), logger);
-        logger.info(`Announced deployment ${deployment.id} of ${repository} to ${deployment.environment} in server ${guildId}.`);
+        logger.info(`Announced deployment ${deployment.id} of ${repository} to ${deployment.environment} in server ${serverName(guildId)}.`);
       }
     }
 
@@ -354,7 +356,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
       pingRoleId: subscription.ping_role_id,
     }), logger);
     store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
-    logger.info(`Announced ${fresh.length} commit(s) on ${repository} in server ${guildId}.`);
+    logger.info(`Announced ${fresh.length} commit(s) on ${repository} in server ${serverName(guildId)}.`);
   }
 
   return { poll, stop, status: () => ({ ...status }) };
