@@ -1,0 +1,115 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const views = require("./views");
+const { renderMarkdown } = require("./markdown");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const DATA_TTL_MS = 30_000;
+
+const HTML_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": [
+    "default-src 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' https://cdn.discordapp.com data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; "),
+};
+
+// The stylesheet is also used by the GitHub setup page, so it's always served.
+const ASSETS = {
+  "/assets/site.css": { type: "text/css; charset=utf-8", body: fs.readFileSync(path.join(__dirname, "assets", "site.css")) },
+};
+
+const DOCUMENTS = { "/terms": "TERMS.md", "/privacy": "PRIVACY.md" };
+const DOCUMENT_LINKS = { "TERMS.md": "/terms", "PRIVACY.md": "/privacy" };
+
+function readDocument(file) {
+  try {
+    return renderMarkdown(fs.readFileSync(path.join(ROOT, file), "utf8"), { links: DOCUMENT_LINKS });
+  } catch {
+    return null;
+  }
+}
+
+/** Serves the site's assets (CSS). Returns true when it handled the request. */
+function serveAsset(request, response, pathname) {
+  const asset = ASSETS[pathname];
+  if (!asset) return false;
+  response.writeHead(200, { "Content-Type": asset.type, "Cache-Control": "public, max-age=86400" });
+  response.end(request.method === "HEAD" ? undefined : asset.body);
+  return true;
+}
+
+/**
+ * The public site: the home page at /, the Terms and Privacy pages, a 404
+ * page, robots.txt and a favicon. `getData` returns public numbers and links
+ * only; it's called at most every 30 seconds.
+ */
+function createSite({ getData, log = console }) {
+  const documents = Object.fromEntries(Object.entries(DOCUMENTS).map(([route, file]) => [route, readDocument(file)]).filter(([, doc]) => doc));
+  let cached = null;
+
+  async function data() {
+    if (!cached || Date.now() - cached.at > DATA_TTL_MS) {
+      cached = { at: Date.now(), value: await getData() };
+    }
+    return cached.value;
+  }
+
+  function sendHtml(request, response, status, html, maxAge = 60) {
+    response.writeHead(status, { ...HTML_HEADERS, "Cache-Control": status === 200 ? `public, max-age=${maxAge}` : "no-store" });
+    response.end(request.method === "HEAD" ? undefined : html);
+  }
+
+  return {
+    /** Whether this path is one of the site's pages. */
+    has(pathname) {
+      return pathname === "/" || pathname === "/robots.txt" || pathname === "/favicon.ico" || Boolean(documents[pathname]);
+    },
+    async handle(request, response, pathname) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        response.writeHead(405, { "Content-Type": "text/plain; charset=utf-8", Allow: "GET, HEAD" });
+        response.end("Use GET");
+        return;
+      }
+      try {
+        if (pathname === "/robots.txt") {
+          response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" });
+          response.end("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /github/\n");
+          return;
+        }
+        const value = await data();
+        if (pathname === "/favicon.ico") {
+          response.writeHead(value.avatarUrl ? 302 : 404, value.avatarUrl ? { Location: value.avatarUrl, "Cache-Control": "public, max-age=86400" } : {});
+          response.end();
+          return;
+        }
+        if (pathname === "/") {
+          return sendHtml(request, response, 200, views.homePage(value));
+        }
+        return sendHtml(request, response, 200, views.documentPage(documents[pathname], value, pathname), 600);
+      } catch (error) {
+        log.error(`Couldn't build the page ${pathname}: ${error.message}`);
+        if (!response.headersSent) {
+          response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+          response.end("Couldn't build the page.");
+        }
+      }
+    },
+    /** The 404 page, in the site's style. */
+    async notFound(request, response) {
+      try {
+        sendHtml(request, response, 404, views.notFoundPage(await data()));
+      } catch {
+        response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        response.end("Not found");
+      }
+    },
+  };
+}
+
+module.exports = { createSite, serveAsset };

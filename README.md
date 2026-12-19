@@ -29,7 +29,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (a public page about the bot at `/`, on by default when the host gives a port; set to `false` to turn off), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (the public website, see below; on by default when the host gives a port, set to `false` to turn off), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh
@@ -83,6 +83,16 @@ Set `BOT_OWNER_IDS` to your Discord user ID (the application's owner is always a
 - **On the dashboard:** open **Updates**, write the message (the preview shows roughly how it looks in Discord), send a test, then tick "I'm sure" and send.
 
 Each server gets one copy; a person who owns several servers gets one DM. When a server has no announcement channel, its owner gets a DM instead. Messages are sent about one per second, never ping anyone, and end with a note on how to turn them off. Use this rarely: mass DMs that people didn't ask for can get a bot flagged by Discord.
+
+## Public website
+
+When the host gives the bot a web port, it serves a small website (turn it off with `PUBLIC_PAGE=false`):
+
+- `/`: what the bot does, live numbers (servers, repositories, announcements this week, uptime), a chart of the last 14 days, features, setup steps, commands and a FAQ, with an "Add to Discord" button. It never shows server names, repositories or IDs.
+- `/terms` and `/privacy`: `TERMS.md` and `PRIVACY.md` as web pages. Use these as the Terms of Service and Privacy Policy links in the Discord Developer Portal and on bot lists.
+- `/robots.txt` keeps search engines out of `/admin`.
+
+Set `PUBLIC_URL` to the site's address (for example `https://your-bot.apps.bot-hosting.cloud`) so links shared on Discord and elsewhere point there.
 
 ## Dashboard
 

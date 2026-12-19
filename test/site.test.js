@@ -1,0 +1,121 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { startWebServer } = require("../src/webServer");
+const { createSite } = require("../src/site");
+const { renderMarkdown } = require("../src/site/markdown");
+
+const quiet = { info() {}, warn() {}, error() {} };
+const DAY = 86_400_000;
+
+function publicData(overrides = {}) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return {
+    botName: "GitHub Releases", avatarUrl: "https://cdn.discordapp.com/avatars/1/a.png", summary: "Announces <releases>.",
+    servers: 1234, repositories: 30, announcements7d: 57, online: true, lastCheckAt: Date.now() - 60_000, pollIntervalMs: 300_000, uptimeMs: 7_200_000,
+    days: Array.from({ length: 14 }, (_, index) => ({ date: today.getTime() - (13 - index) * DAY, total: index % 3, counts: { releases: index % 3 } })),
+    commands: [["repo add", "Watch a <repository>"]],
+    inviteUrl: "https://discord.com/oauth2/authorize?client_id=1", supportUrl: null, voteUrl: "https://discordbotlist.com/bots/1/upvote",
+    sourceUrl: "https://github.com/o/r", publicUrl: "https://bot.example.com",
+    ...overrides,
+  };
+}
+
+async function start(t, options = {}) {
+  let calls = 0;
+  const site = createSite({ getData: () => { calls++; return publicData(options.data); }, log: quiet });
+  const server = startWebServer({ port: 0, site, log: quiet, ...options.server });
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => server.close());
+  return { url: `http://127.0.0.1:${server.address().port}`, calls: () => calls };
+}
+
+test("home page shows the bot, live numbers and links, escaped", async (t) => {
+  const { url, calls } = await start(t);
+  const response = await fetch(url + "/");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-security-policy"), /default-src 'none'/);
+  assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src/, "no scripts at all");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  const html = await response.text();
+  assert.match(html, /<meta name="description" content="Announces &lt;releases&gt;\.">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
+  assert.match(html, /1,234<\/div><div class="stat-label">Servers/);
+  assert.match(html, /57<\/div><div class="stat-label">Announcements this week/);
+  assert.match(html, /Online · checked 1 min ago/);
+  assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
+  assert.match(html, /Watch a &lt;repository&gt;/);
+  assert.doesNotMatch(html, /Support server/, "no link set");
+  assert.match(html, /Announcements, last 14 days/);
+  assert.match(html, /every repository every 5 minutes/);
+
+  await fetch(url + "/");
+  assert.equal(calls(), 1, "numbers are reused for 30 seconds");
+  assert.equal((await fetch(url + "/", { method: "HEAD" })).status, 200);
+  assert.equal((await fetch(url + "/", { method: "POST" })).status, 405);
+});
+
+test("home page says when the bot isn't checking, and hides an empty chart", async (t) => {
+  const { url } = await start(t, { data: { online: false, lastCheckAt: Date.now() - 3 * 3_600_000, days: [] } });
+  const html = await (await fetch(url + "/")).text();
+  assert.match(html, /Last check 3 h ago/);
+  assert.doesNotMatch(html, /Online ·/);
+  assert.doesNotMatch(html, /Announcements, last 14 days/);
+});
+
+test("terms and privacy pages come from the repository's documents", async (t) => {
+  const { url } = await start(t);
+  for (const [path, title] of [["/terms", "Terms of Service"], ["/privacy", "Privacy Policy"]]) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 200, path);
+    const html = await response.text();
+    assert.match(html, new RegExp(`<h1>${title}</h1>`));
+    assert.match(html, /Last updated/);
+    assert.match(html, /<aside class="toc">/);
+  }
+  const terms = await (await fetch(url + "/terms")).text();
+  assert.match(terms, /<a href="\/privacy">Privacy Policy<\/a>/, "links between the documents stay on the site");
+});
+
+test("other paths get a 404 page, robots.txt keeps crawlers out of the dashboard", async (t) => {
+  const { url } = await start(t);
+  const missing = await fetch(url + "/nope");
+  assert.equal(missing.status, 404);
+  const page = await missing.text();
+  assert.match(page, /This page doesn't exist/);
+  assert.match(page, /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(page, /rel="canonical"/);
+  const robots = await (await fetch(url + "/robots.txt")).text();
+  assert.match(robots, /Disallow: \/admin/);
+  const icon = await fetch(url + "/favicon.ico", { redirect: "manual" });
+  assert.equal(icon.status, 302);
+  assert.equal(icon.headers.get("location"), "https://cdn.discordapp.com/avatars/1/a.png");
+});
+
+test("the GitHub setup page uses the site's style and escapes the message", async (t) => {
+  const { url } = await start(t, {
+    server: {
+      githubSetupPath: "/github/setup",
+      brand: { botName: "GitHub Releases", avatarUrl: null },
+      onGitHubSetup: async () => ({ ok: false, message: "Bad <state>" }),
+    },
+  });
+  const response = await fetch(url + "/github/setup?state=x");
+  assert.equal(response.status, 400);
+  const html = await response.text();
+  assert.match(html, /Couldn&#39;t connect GitHub/);
+  assert.match(html, /Bad &lt;state&gt;/);
+  assert.match(html, /\/assets\/site\.css/);
+});
+
+test("markdown keeps only safe links and escapes everything", () => {
+  const { html, title, headings } = renderMarkdown("# Title\n\n## One\n\n[ok](https://example.com) [bad](javascript:alert) [doc](PRIVACY.md) <b>x</b> `<i>` **bold** _it_ snake_case_name\n\n| A | B |\n| --- | --- |\n| 1 | <2> |\n\n- item\n  continued", { links: { "PRIVACY.md": "/privacy" } });
+  assert.equal(title, "Title");
+  assert.deepEqual(headings, [{ id: "one", text: "One" }]);
+  assert.match(html, /<a href="https:\/\/example\.com" rel="noreferrer" target="_blank">ok<\/a>/);
+  assert.doesNotMatch(html, /javascript/);
+  assert.match(html, /<a href="\/privacy">doc<\/a>/);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt; <code>&lt;i&gt;<\/code> <strong>bold<\/strong> <em>it<\/em> snake_case_name/);
+  assert.match(html, /<td>&lt;2&gt;<\/td>/);
+  assert.match(html, /<li>item continued<\/li>/);
+});

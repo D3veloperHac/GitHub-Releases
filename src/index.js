@@ -30,6 +30,7 @@ const { startWebServer } = require("./webServer");
 const { createGitHubApp } = require("./githubApp");
 const { createDashboard } = require("./dashboard");
 const { createDashboardSource } = require("./dashboard/source");
+const { createSite } = require("./site");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -265,23 +266,53 @@ async function main() {
         }
         throw new Error("Choose \"Send test\" or \"Send to all servers\".");
       };
+      // What the dashboard and the public site show, read from Discord and the database.
+      const source = createDashboardSource({
+        client: readyClient,
+        store,
+        github,
+        getPoller: () => poller,
+        broadcaster,
+        botOwners,
+        config,
+        startedAt,
+      });
       const dashboard = config.dashboardPassword ? createDashboard({
         password: config.dashboardPassword,
         submitUpdate,
         publicUrl: config.githubApp.publicUrl,
-        source: createDashboardSource({
-          client: readyClient,
-          store,
-          github,
-          getPoller: () => poller,
-          broadcaster,
-          botOwners,
-          config,
-          startedAt,
-        }),
+        source,
+      }) : null;
+      const avatarUrl = readyClient.user.displayAvatarURL({ size: 256, extension: "png" });
+      const site = config.publicPage ? createSite({
+        // Public numbers and links only: never server names, repositories or IDs.
+        getData: () => {
+          const summary = source.summary();
+          return {
+            botName: readyClient.user.username,
+            avatarUrl,
+            summary: BOT_SUMMARY,
+            servers: summary.servers,
+            repositories: summary.repositories,
+            announcements7d: summary.announcements7d,
+            online: summary.online,
+            lastCheckAt: summary.lastCheckAt,
+            pollIntervalMs: summary.pollIntervalMs,
+            uptimeMs: summary.uptimeMs,
+            days: source.activityByDay(14),
+            commands: COMMAND_HELP,
+            inviteUrl: inviteUrl(config.discordClientId),
+            supportUrl: config.supportServerUrl,
+            voteUrl: config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null,
+            sourceUrl: SOURCE_URL,
+            publicUrl: config.githubApp.publicUrl,
+          };
+        },
       }) : null;
       webServer = startWebServer({
         dashboard,
+        site,
+        brand: { botName: readyClient.user.username, avatarUrl },
         githubSetupPath: githubApp?.callbackPath ?? null,
         onGitHubSetup: githubApp ? async (query) => {
           const target = githubApp.verifyState(query.get("state"));
@@ -296,24 +327,6 @@ async function main() {
         } : null,
         port: config.webPort,
         voteSecret: config.voteWebhookSecret,
-        dashboardPassword: config.dashboardPassword,
-        getPublicData: config.publicPage ? () => ({
-          botName: readyClient.user.username,
-          avatarUrl: readyClient.user.displayAvatarURL({ size: 256 }),
-          summary: BOT_SUMMARY,
-          servers: readyClient.guilds.cache.size,
-          repositories: countRepositories(store.listAllSubscriptions()),
-          uptimeMs: Date.now() - startedAt,
-          lastCheckAt: poller?.status().lastPollFinishedAt ?? null,
-          pollIntervalMs: config.pollIntervalSeconds * 1000,
-          commands: COMMAND_HELP,
-          inviteUrl: inviteUrl(config.discordClientId),
-          supportUrl: config.supportServerUrl,
-          voteUrl: config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null,
-          sourceUrl: SOURCE_URL,
-          termsUrl: `${SOURCE_URL}/blob/main/TERMS.md`,
-          privacyUrl: `${SOURCE_URL}/blob/main/PRIVACY.md`,
-        }) : null,
         onVote: async (vote) => {
           console.info(`Vote from ${vote.username ?? vote.id} on discordbotlist.com.`);
           if (!config.voteChannelId) return;

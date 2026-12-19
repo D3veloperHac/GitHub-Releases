@@ -1,5 +1,7 @@
 const http = require("node:http");
 const crypto = require("node:crypto");
+const { serveAsset } = require("./site");
+const { messagePage } = require("./site/views");
 
 const VOTE_PATH = "/votes/discordbotlist";
 const BASE_HEADERS = {
@@ -14,114 +16,14 @@ function sameSecret(given, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
-
-function ago(timestamp, now = Date.now()) {
-  if (!timestamp) return "never";
-  const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
-  return `${Math.round(seconds / 86400)} d ago`;
-}
-
-function duration(ms) {
-  const minutes = Math.floor(ms / 60000);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  return days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-}
-
-/** The public page: what the bot does, a few numbers, and links. Nothing private. */
-function renderPublicPage(data, now = Date.now()) {
-  const button = (label, url, primary = false) => url
-    ? `<a class="button${primary ? " primary" : ""}" href="${escapeHtml(url)}" rel="noreferrer">${escapeHtml(label)}</a>`
-    : "";
-  const stat = (label, value) => `<div class="stat"><div class="value">${escapeHtml(value)}</div><div class="label">${escapeHtml(label)}</div></div>`;
-  const online = data.lastCheckAt && now - data.lastCheckAt < 3 * (data.pollIntervalMs ?? 300_000);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(data.botName)}</title>
-<meta name="description" content="${escapeHtml(data.summary)}">
-<meta property="og:title" content="${escapeHtml(data.botName)}">
-<meta property="og:description" content="${escapeHtml(data.summary)}">
-${data.avatarUrl ? `<meta property="og:image" content="${escapeHtml(data.avatarUrl)}">\n<link rel="icon" href="${escapeHtml(data.avatarUrl)}">` : ""}
-<style>
-  :root { color-scheme: dark; --bg: #0f1115; --card: #181b22; --line: #262a33; --text: #e8eaf0; --muted: #8b91a0; --accent: #5865f2; --ok: #3fb950; --warn: #d29922; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.6 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
-  main { max-width: 720px; margin: 0 auto; padding: 56px 20px 40px; }
-  header { text-align: center; margin-bottom: 32px; }
-  .avatar { width: 88px; height: 88px; border-radius: 50%; display: block; margin: 0 auto 16px; background: var(--card); }
-  h1 { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; }
-  .summary { color: var(--muted); margin: 0 auto 16px; max-width: 520px; }
-  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: ${online ? "var(--ok)" : "var(--warn)"}; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 24px 0 36px; }
-  .button { padding: 10px 18px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-weight: 500; }
-  .button:hover { border-color: var(--muted); }
-  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 36px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; text-align: center; }
-  .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .label { color: var(--muted); font-size: 12px; }
-  h2 { font-size: 15px; margin: 0 0 12px; }
-  ul { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
-  li { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  li:last-child { border-bottom: 0; }
-  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
-  li span { color: var(--muted); }
-  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 32px; }
-  @media (max-width: 480px) { .stats { gap: 8px; } .stat { padding: 12px 6px; } .value { font-size: 20px; } }
-</style>
-</head>
-<body>
-<main>
-  <header>
-    ${data.avatarUrl ? `<img class="avatar" src="${escapeHtml(data.avatarUrl)}" alt="">` : ""}
-    <h1>${escapeHtml(data.botName)}</h1>
-    <p class="summary">${escapeHtml(data.summary)}</p>
-    <div class="status"><span class="dot"></span>${online ? "Online" : "Starting up"} · last check ${escapeHtml(ago(data.lastCheckAt, now))}</div>
-  </header>
-  <div class="buttons">
-    ${button("Add to your server", data.inviteUrl, true)}
-    ${button("Support server", data.supportUrl)}
-    ${button("Vote", data.voteUrl)}
-    ${button("GitHub", data.sourceUrl)}
-  </div>
-  <div class="stats">
-    ${stat("Servers", data.servers)}
-    ${stat("Repositories watched", data.repositories)}
-    ${stat("Uptime", duration(data.uptimeMs))}
-  </div>
-  <h2>Commands</h2>
-  <ul>
-    ${(data.commands ?? []).map(([name, description]) => `<li><code>/${escapeHtml(name)}</code> <span>${escapeHtml(description)}</span></li>`).join("\n    ")}
-  </ul>
-  <footer>${data.termsUrl ? `<a href="${escapeHtml(data.termsUrl)}" style="color:inherit">Terms</a> · ` : ""}${data.privacyUrl ? `<a href="${escapeHtml(data.privacyUrl)}" style="color:inherit">Privacy</a> · ` : ""}Free and open source</footer>
-</main>
-</body>
-</html>`;
-}
-
 /**
  * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
- *  - GET /  the public page
- *  - /admin      the admin dashboard (src/dashboard), when a password is set
+ *  - /, /terms, /privacy  the public site (src/site), unless turned off
+ *  - /admin               the admin dashboard (src/dashboard), when a password is set
+ *  - /github/setup        where GitHub sends people after /github connect
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
-function renderMessagePage(title, message) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
-<style>body{font-family:system-ui,sans-serif;background:#313338;color:#dbdee1;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;padding:32px;background:#2b2d31;border-radius:12px}h1{font-size:20px;color:#fff;margin:0 0 12px}p{line-height:1.5;margin:0}</style>
-</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
-}
-
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, getPublicData = null, githubSetupPath = null, onGitHubSetup = null, log = console }) {
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, site = null, brand = {}, githubSetupPath = null, onGitHubSetup = null, log = console }) {
   const server = http.createServer((request, response) => {
     log.trace?.(`Web ${request.method} ${request.url?.split("?")[0]} from ${request.socket.remoteAddress ?? "unknown"}`);
     for (const [name, value] of Object.entries(BASE_HEADERS)) {
@@ -132,6 +34,9 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
       response.end(text);
     };
     const path = request.url?.split("?")[0];
+    if (serveAsset(request, response, path)) {
+      return;
+    }
 
     if (githubSetupPath && onGitHubSetup && path === githubSetupPath) {
       if (request.method !== "GET") return finish(405, "Use GET");
@@ -147,35 +52,25 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
             "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src https://cdn.discordapp.com; base-uri 'none'; form-action 'none'",
           });
-          response.end(renderMessagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message));
+          response.end(messagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message, { ok, ...brand }));
         });
       return;
     }
     if (path === VOTE_PATH && voteSecret) {
       return handleVote(request, response, finish, { voteSecret, onVote, log });
     }
-    if (path === "/" && getPublicData) {
-      if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
-      Promise.resolve(getPublicData())
-        .then((data) => {
-          response.writeHead(200, {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "public, max-age=60",
-            "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https://cdn.discordapp.com",
-          });
-          response.end(request.method === "HEAD" ? undefined : renderPublicPage(data));
-        })
-        .catch((error) => {
-          log.error(`Couldn't build the public page: ${error.message}`);
-          finish(500, "Couldn't build the page.");
-        });
+    if (site && site.has(path)) {
+      void site.handle(request, response, path);
       return;
     }
     if (dashboard && (path === "/admin" || path.startsWith("/admin/"))) {
       return dashboard.handle(request, response);
+    }
+    if (site && (request.method === "GET" || request.method === "HEAD")) {
+      void site.notFound(request, response);
+      return;
     }
     finish(404, "Not found");
   });
@@ -187,7 +82,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
   server.on("error", (error) => log.error(`Web server error: ${error.message}`));
   server.listen(port, () => {
     const parts = [];
-    if (getPublicData) parts.push("public page at /");
+    if (site) parts.push("public site at /");
     if (dashboard) parts.push("dashboard at /admin");
     if (onGitHubSetup) parts.push(`GitHub setup at ${githubSetupPath}`);
     if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
@@ -227,4 +122,4 @@ function handleVote(request, response, finish, { voteSecret, onVote, log }) {
   });
 }
 
-module.exports = { startWebServer, renderPublicPage, VOTE_PATH };
+module.exports = { startWebServer, VOTE_PATH };
