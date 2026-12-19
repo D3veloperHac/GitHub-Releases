@@ -34,17 +34,22 @@ async function describeForbidden(response, hasToken) {
   return `GitHub refused access (${response.status})${message ? `: ${message.replace(/\.?$/, ".")}` : "."}${hint}`;
 }
 
+/**
+ * `token` is a GitHub token, or a function returning one (used for GitHub
+ * App installation tokens, which expire every hour).
+ */
 function createGitHubClient(token) {
   const warnedOrganizations = new Set();
+  const getToken = typeof token === "function" ? token : async () => token;
 
-  function send(url, useToken) {
+  async function send(url, useToken) {
     const headers = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "GitHub-Releases-Discord-Bot",
     };
     if (useToken) {
-      headers.Authorization = `Bearer ${token}`;
+      headers.Authorization = `Bearer ${await getToken()}`;
     }
     return fetch(url, { headers, signal: AbortSignal.timeout(15000) });
   }
@@ -89,7 +94,9 @@ function createGitHubClient(token) {
         throw new Error(notFoundMessage ?? `Repository ${repository} was not found or is not accessible.`);
       }
       if (response.status === 401) {
-        throw new Error("GitHub rejected the GITHUB_TOKEN (401). It may be wrong or expired; create a new one.");
+        throw new Error(typeof token === "function"
+          ? "GitHub rejected this server's GitHub connection (401). Reconnect it with /github connect."
+          : "GitHub rejected the GITHUB_TOKEN (401). It may be wrong or expired; create a new one.");
       }
       if (response.status === 403 || response.status === 429) {
         throw new Error(await describeForbidden(response, Boolean(token)));
@@ -200,6 +207,39 @@ function createGitHubClient(token) {
         throw new Error(`GitHub returned an unexpected commits response for ${repository}.`);
       }
       return commits;
+    },
+
+    /** The newest releases (first page), for noticing edited notes or files. */
+    async getRecentReleases(repository, count = 10) {
+      return getReleasePage(repository, 1, count);
+    },
+
+    /** Recently opened issues (not pull requests), newest first. */
+    async getIssues(repository) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/issues`);
+      url.searchParams.set("state", "all");
+      url.searchParams.set("sort", "created");
+      url.searchParams.set("direction", "desc");
+      url.searchParams.set("per_page", "30");
+      const issues = await request(repository, url);
+      if (!Array.isArray(issues)) {
+        throw new Error(`GitHub returned an unexpected issues response for ${repository}.`);
+      }
+      return issues.filter((issue) => !issue.pull_request);
+    },
+
+    /** Recently merged pull requests, most recently updated first. */
+    async getMergedPulls(repository) {
+      const url = new URL(`${API_ROOT}/repos/${repository}/pulls`);
+      url.searchParams.set("state", "closed");
+      url.searchParams.set("sort", "updated");
+      url.searchParams.set("direction", "desc");
+      url.searchParams.set("per_page", "30");
+      const pulls = await request(repository, url);
+      if (!Array.isArray(pulls)) {
+        throw new Error(`GitHub returned an unexpected pull requests response for ${repository}.`);
+      }
+      return pulls.filter((pull) => pull.merged_at);
     },
 
     async getReleaseByTag(repository, tag) {

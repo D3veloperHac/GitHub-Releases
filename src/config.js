@@ -42,7 +42,46 @@ function discordIdList(name) {
   return ids;
 }
 
+/**
+ * The GitHub App's private key: PEM text (newlines may be written as \n),
+ * base64 of the PEM, or a path to the .pem file.
+ */
+function privateKey() {
+  const path = process.env.GITHUB_APP_PRIVATE_KEY_PATH?.trim();
+  if (path) {
+    return require("node:fs").readFileSync(path, "utf8");
+  }
+  const raw = process.env.GITHUB_APP_PRIVATE_KEY?.trim();
+  if (!raw) {
+    return null;
+  }
+  if (raw.includes("BEGIN")) {
+    return raw.replace(/\\n/g, "\n");
+  }
+  return Buffer.from(raw, "base64").toString("utf8");
+}
+
+function publicUrl() {
+  const value = process.env.PUBLIC_URL?.trim().replace(/\/+$/, "");
+  if (!value) {
+    return null;
+  }
+  if (!/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(value)) {
+    throw new Error("PUBLIC_URL must be a web address such as https://bot.example.com.");
+  }
+  return value;
+}
+
 module.exports = {
+  // Optional GitHub App, so each server can connect its own GitHub.
+  githubApp: {
+    appId: process.env.GITHUB_APP_ID?.trim() || null,
+    slug: process.env.GITHUB_APP_SLUG?.trim() || null,
+    privateKey: privateKey(),
+    clientId: process.env.GITHUB_APP_CLIENT_ID?.trim() || null,
+    clientSecret: process.env.GITHUB_APP_CLIENT_SECRET?.trim() || null,
+    publicUrl: publicUrl(),
+  },
   discordToken: required("DISCORD_TOKEN"),
   discordClientId: required("DISCORD_CLIENT_ID"),
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,

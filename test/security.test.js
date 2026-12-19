@@ -117,6 +117,8 @@ test("people can't use the bot to do what they aren't allowed to do themselves",
 test("setup commands are hidden from members and only work in servers", () => {
   for (const command of commands.map((c) => c.toJSON())) {
     if (command.name === "help") continue;
+    assert.deepEqual(command.contexts, [0], command.name);
+    if (command.name === "latest") continue; // Anyone may look up a release.
     assert.equal(command.default_member_permissions, String(PermissionFlagsBits.ManageGuild), command.name);
     assert.deepEqual(command.contexts, [0], command.name);
   }

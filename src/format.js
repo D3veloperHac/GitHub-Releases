@@ -9,7 +9,28 @@ const COLORS = {
   tag: 0x8250df,
   commits: 0x0969da,
   deployment: 0x1b7c83,
+  issue: 0x1f883d,
+  pull: 0x8250df,
+  stars: 0xbf8700,
+  digest: 0x0969da,
 };
+
+/** Fills {repo}, {version} and {name} in a custom title. */
+function fillTitle(template, values) {
+  return template.replace(/\{(repo|version|name)\}/g, (_, key) => values[key] ?? "");
+}
+
+/** Release notes cut to the first few lines, for the "short" notes style. */
+function shortNotes(notes) {
+  const lines = notes.split("\n").filter((line) => line.trim());
+  const short = lines.slice(0, 6).join("\n");
+  return truncate(short, 600) + (lines.length > 6 ? "\n-# …see the full notes on GitHub" : "");
+}
+
+/** Uses a server's custom colour (from /repo settings) when one is set. */
+function pickColor(style, fallback) {
+  return Number.isInteger(style?.color) ? style.color : fallback;
+}
 
 function truncate(text, maximum) {
   if (text.length <= maximum) {
@@ -132,10 +153,14 @@ function relative(isoDate) {
   return Number.isNaN(time) ? null : `<t:${Math.floor(time / 1000)}:R>`;
 }
 
-function createReleaseMessage(repository, release, { pingRoleId = null } = {}) {
+function createReleaseMessage(repository, release, { pingRoleId = null, style = null } = {}) {
   const version = release.tag_name || "Untagged release";
-  const title = truncate(`${repository} ${version}`, 200);
-  const notes = release.body?.trim() || "No release notes were provided.";
+  const title = truncate(style?.title
+    ? fillTitle(style.title, { repo: repository, version, name: release.name || version }) || `${repository} ${version}`
+    : `${repository} ${version}`, 200);
+  const rawNotes = release.body?.trim() || "No release notes were provided.";
+  const notesStyle = style?.notes ?? "full";
+  const notes = notesStyle === "short" ? shortNotes(rawNotes) : rawNotes;
   const published = relative(release.published_at || release.created_at);
   const assets = sortAssets(Array.isArray(release.assets) ? release.assets : []);
 
@@ -151,22 +176,22 @@ function createReleaseMessage(repository, release, { pingRoleId = null } = {}) {
     ...assets.slice(0, MAX_ASSET_BUTTONS).map(assetButton),
   ];
 
-  return v2Message(release.prerelease ? COLORS.prerelease : COLORS.release, [
+  return v2Message(pickColor(style, release.prerelease ? COLORS.prerelease : COLORS.release), [
     text(`-# ${repository}\n${heading}\n-# ${details}`),
-    separator(),
-    text(truncate(notes, MAX_NOTES_LENGTH)),
+    notesStyle === "hidden" ? null : separator(),
+    notesStyle === "hidden" ? null : text(truncate(notes, MAX_NOTES_LENGTH)),
     ...toRows(buttons),
   ], pingRoleId);
 }
 
-function createTagMessage(repository, tag, { pingRoleId = null } = {}) {
+function createTagMessage(repository, tag, { pingRoleId = null, style = null } = {}) {
   const name = tag.name;
   const encoded = encodeURIComponent(name);
   const treeUrl = `https://github.com/${repository}/tree/${encoded}`;
   const sha = tag.commit?.sha;
   const commit = sha ? ` · commit [\`${sha.slice(0, 7)}\`](https://github.com/${repository}/commit/${sha})` : "";
 
-  return v2Message(COLORS.tag, [
+  return v2Message(pickColor(style, COLORS.tag), [
     text(`-# ${repository}\n## [${linkLabel(truncate(`${repository} ${name}`, 200))}](${treeUrl})\n-# New tag${commit}`),
     ...toRows([
       linkButton("View on GitHub", treeUrl),
@@ -180,7 +205,7 @@ function createTagMessage(repository, tag, { pingRoleId = null } = {}) {
  * "Compare changes" link; `incomplete` means more commits arrived than GitHub
  * returned in one page.
  */
-function createCommitsMessage(repository, branch, commits, { previousSha = null, incomplete = false, pingRoleId = null } = {}) {
+function createCommitsMessage(repository, branch, commits, { previousSha = null, incomplete = false, pingRoleId = null, style = null } = {}) {
   const count = commits.length;
   const lines = commits.slice(0, MAX_COMMIT_LINES).map((commit) => {
     const message = (commit.commit?.message ?? "").split("\n")[0] || "(no message)";
@@ -199,7 +224,7 @@ function createCommitsMessage(repository, branch, commits, { previousSha = null,
   const title = truncate(`${count}${incomplete ? "+" : ""} new commit${count === 1 ? "" : "s"} on ${branchLabel}`, 200);
   const when = relative(newest.commit?.committer?.date);
 
-  return v2Message(COLORS.commits, [
+  return v2Message(pickColor(style, COLORS.commits), [
     text(`-# ${repository}\n## [${linkLabel(title)}](${compareUrl ?? newest.html_url})${when ? `\n-# Latest ${when}` : ""}`),
     separator(),
     text(truncate(lines.join("\n"), MAX_NOTES_LENGTH)),
@@ -220,7 +245,7 @@ function commitLine(commit) {
   return `[\`${commit.sha.slice(0, 7)}\`](${commit.html_url}) ${truncate(message, 100)} — ${truncate(author, 40)}`;
 }
 
-function createDeploymentMessage(repository, deployment, status, { pingRoleId = null, changes = null } = {}) {
+function createDeploymentMessage(repository, deployment, status, { pingRoleId = null, changes = null, style = null } = {}) {
   const environment = deployment.environment || "an environment";
   const siteUrl = status.environment_url || null;
   const logUrl = status.log_url || status.target_url || null;
@@ -247,7 +272,7 @@ function createDeploymentMessage(repository, deployment, status, { pingRoleId = 
     changelog = `**${total} change${total === 1 ? "" : "s"}**\n${lines.join("\n")}`;
   }
 
-  return v2Message(COLORS.deployment, [
+  return v2Message(pickColor(style, COLORS.deployment), [
     text(`-# ${repository}\n## [${linkLabel(title)}](${siteUrl ?? logUrl ?? deploymentsUrl})\n-# ${details}`),
     description || changelog ? separator() : null,
     description ? text(truncate(description, 1000)) : null,
@@ -257,6 +282,67 @@ function createDeploymentMessage(repository, deployment, status, { pingRoleId = 
       changes?.compareUrl ? linkButton("Changes", changes.compareUrl) : null,
       linkButton("View deployment", logUrl ?? deploymentsUrl),
     ]),
+  ], pingRoleId);
+}
+
+function labelList(labels) {
+  const names = (labels ?? []).map((label) => (typeof label === "string" ? label : label?.name)).filter(Boolean);
+  return names.length ? names.slice(0, 5).map((name) => `\`${truncate(name, 40)}\``).join(" ") : null;
+}
+
+function createIssueMessage(repository, issue, { pingRoleId = null, style = null } = {}) {
+  const title = truncate(`#${issue.number} ${issue.title || "Untitled issue"}`, 200);
+  const details = [
+    "New issue",
+    relative(issue.created_at),
+    issue.user?.login ? `by ${truncate(issue.user.login, 40)}` : null,
+    labelList(issue.labels),
+  ].filter(Boolean).join(" · ");
+  const body = issue.body?.trim();
+  return v2Message(pickColor(style, COLORS.issue), [
+    text(`-# ${repository}\n## [${linkLabel(title)}](${issue.html_url})\n-# ${details}`),
+    body && style?.notes !== "hidden" ? separator() : null,
+    body && style?.notes !== "hidden" ? text(truncate(style?.notes === "short" ? shortNotes(body) : body, 1500)) : null,
+    ...toRows([linkButton("View issue", issue.html_url)]),
+  ], pingRoleId);
+}
+
+function createPullMessage(repository, pull, { pingRoleId = null, style = null } = {}) {
+  const title = truncate(`#${pull.number} ${pull.title || "Untitled pull request"}`, 200);
+  const details = [
+    "Merged pull request",
+    relative(pull.merged_at),
+    pull.user?.login ? `by ${truncate(pull.user.login, 40)}` : null,
+    pull.base?.ref ? `into \`${truncate(pull.base.ref, 60)}\`` : null,
+    labelList(pull.labels),
+  ].filter(Boolean).join(" · ");
+  const body = pull.body?.trim();
+  return v2Message(pickColor(style, COLORS.pull), [
+    text(`-# ${repository}\n## [${linkLabel(title)}](${pull.html_url})\n-# ${details}`),
+    body && style?.notes !== "hidden" ? separator() : null,
+    body && style?.notes !== "hidden" ? text(truncate(style?.notes === "short" ? shortNotes(body) : body, 1500)) : null,
+    ...toRows([linkButton("View pull request", pull.html_url), linkButton("Files changed", `${pull.html_url}/files`)]),
+  ], pingRoleId);
+}
+
+function createStarMessage(repository, milestone, stars) {
+  const url = `https://github.com/${repository}`;
+  return v2Message(COLORS.stars, [
+    text(`-# ${repository}\n## [${linkLabel(`${repository} reached ${milestone.toLocaleString("en-US")} stars`)}](${url}/stargazers)\n-# Now at ${stars.toLocaleString("en-US")} stars`),
+    ...toRows([linkButton("View on GitHub", url)]),
+  ]);
+}
+
+/** A daily or weekly summary of queued items (lines already formatted). */
+function createDigestMessage(repository, watch, lines, { period = "daily", pingRoleId = null, style = null } = {}) {
+  const shown = lines.slice(0, 25);
+  const more = lines.length - shown.length;
+  const label = { commits: "commits", tags: "tags", issues: "new issues", pulls: "merged pull requests", releases: "releases", deployments: "deployments" }[watch] ?? watch;
+  return v2Message(pickColor(style, COLORS.digest), [
+    text(`-# ${repository}\n## ${period === "weekly" ? "Weekly" : "Daily"} digest: ${lines.length} ${label}`),
+    separator(),
+    text(truncate(shown.join("\n") + (more > 0 ? `\n-# …and ${more} more` : ""), MAX_NOTES_LENGTH)),
+    ...toRows([linkButton("View on GitHub", `https://github.com/${repository}`)]),
   ], pingRoleId);
 }
 
@@ -287,4 +373,9 @@ module.exports = {
   createTagMessage,
   createCommitsMessage,
   createDeploymentMessage,
+  createIssueMessage,
+  createPullMessage,
+  createStarMessage,
+  createDigestMessage,
+  commitLine,
 };

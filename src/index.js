@@ -26,6 +26,7 @@ const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
 const { syncCommands } = require("./commandSync");
 const { createBotListClient } = require("./botList");
 const { startWebServer } = require("./webServer");
+const { createGitHubApp } = require("./githubApp");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -35,7 +36,14 @@ async function main() {
   let poller = null;
   let commandIds = {};
   const privateServers = new Set(config.privateRepositoryServers);
-  const canUsePrivateRepositories = (guildId) => privateServers.has(guildId);
+  const githubApp = createGitHubApp(config.githubApp);
+  // A server with its own GitHub connection uses it for everything, so it
+  // only sees what its installation was given (including its private repos).
+  const githubFor = (guildId) => {
+    const connection = githubApp ? store.getGuildGitHub(guildId) : null;
+    return connection ? githubApp.clientFor(connection.installation_id) : null;
+  };
+  const canUsePrivateRepositories = (guildId) => privateServers.has(guildId) || Boolean(githubFor(guildId));
   const handleCommand = createCommandHandler({
     store,
     github,
@@ -46,6 +54,8 @@ async function main() {
     pollIntervalSeconds: config.pollIntervalSeconds,
     hasGithubToken: Boolean(config.githubToken),
     canUsePrivateRepositories,
+    githubFor,
+    githubApp,
   });
   let pollTimer = null;
   let webServer = null;
@@ -166,8 +176,32 @@ async function main() {
       setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
-    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage) && !webServer) {
+    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp) && !webServer) {
       webServer = startWebServer({
+        githubSetupPath: githubApp?.callbackPath ?? null,
+        onGitHubSetup: githubApp ? async (query) => {
+          if (query.get("setup_action") === "request") {
+            return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
+          }
+          const target = githubApp.verifyState(query.get("state"));
+          if (!target) {
+            return { ok: false, message: "This link has expired or isn't valid. Run /github connect in your server again." };
+          }
+          const installationId = query.get("installation_id");
+          const code = query.get("code");
+          if (!/^\d{1,20}$/.test(installationId ?? "") || !code) {
+            return { ok: false, message: "GitHub didn't send the installation details. Make sure \"Request user authorization (OAuth) during installation\" is on in the app's settings, then try again." };
+          }
+          const guild = readyClient.guilds.cache.get(target.guildId);
+          if (!guild) {
+            return { ok: false, message: "The bot isn't in that server anymore." };
+          }
+          const { account } = await githubApp.verifyInstaller(code, installationId);
+          githubApp.forget(installationId);
+          store.setGuildGitHub(target.guildId, { installationId: Number(installationId), account, connectedBy: target.userId });
+          console.info(`Server "${serverLabel(guild.name, guild.id)}" connected GitHub`);
+          return { ok: true, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and use /repo add in Discord.` };
+        } : null,
         port: config.webPort,
         voteSecret: config.voteWebhookSecret,
         dashboardPassword: config.dashboardPassword,
@@ -213,7 +247,7 @@ async function main() {
       });
     }
 
-    poller = createPoller({ client, store, github, canUsePrivateRepositories });
+    poller = createPoller({ client, store, github, canUsePrivateRepositories, githubFor });
     updatePresence();
     void poller.poll();
     pollTimer = setInterval(() => void poller.poll().then(updatePresence), config.pollIntervalSeconds * 1000);

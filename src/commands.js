@@ -10,12 +10,15 @@ const {
   createDeploymentMessage,
   createReleaseMessage,
   createTagMessage,
+  createIssueMessage,
+  createPullMessage,
+  createStarMessage,
   linkButton,
   separator,
   text,
   v2Message,
 } = require("./format");
-const { createBaseline, getDeploymentChanges, sendAnnouncement } = require("./poller");
+const { createBaseline, getDeploymentChanges, sendAnnouncement, starMilestone } = require("./poller");
 const { WATCH_TYPES } = require("./database");
 
 const WATCH_CHOICES = [
@@ -23,6 +26,9 @@ const WATCH_CHOICES = [
   { name: "Tags", value: "tags" },
   { name: "Commits", value: "commits" },
   { name: "Deployments (website updates)", value: "deployments" },
+  { name: "Issues (new)", value: "issues" },
+  { name: "Pull requests (merged)", value: "pulls" },
+  { name: "Star milestones (sent by DM)", value: "stars" },
 ];
 
 const WATCH_LABELS = Object.fromEntries(WATCH_CHOICES.map((choice) => [choice.value, choice.name]));
@@ -31,7 +37,28 @@ const WATCH_DESCRIPTIONS = {
   deployments: "Successful deployments, like a website update",
   tags: "New git tags",
   commits: "New commits on a branch",
+  issues: "Newly opened issues",
+  pulls: "Pull requests when they're merged",
+  stars: "Star milestones like 100 or 1,000, sent to you by DM",
 };
+
+// Which settings apply to which watches.
+const SETTING_WATCHES = {
+  filter: ["releases", "tags", "issues", "pulls"],
+  skip_bots: ["commits", "issues", "pulls"],
+  files_only: ["releases"],
+  digest: ["commits", "tags", "issues", "pulls"],
+  notes: ["releases", "issues", "pulls"],
+  title: ["releases"],
+};
+
+function parseColor(input) {
+  const value = input?.trim().replace(/^#/, "");
+  if (!/^[0-9a-f]{6}$/i.test(value ?? "")) {
+    throw new Error("`color` must be a hex colour such as `#5865F2`.");
+  }
+  return Number.parseInt(value, 16);
+}
 
 /** Problem with options that don't fit the chosen watches, or null. */
 function checkWatchSettings(watches, { branch, environment }) {
@@ -49,6 +76,9 @@ const WATCH_NAMES = {
   deployments: "deployments",
   tags: "tags",
   commits: "commits",
+  issues: "issues",
+  pulls: "merged pull requests",
+  stars: "star milestones",
 };
 
 function addRepositoryOption(builder, { autocomplete = false } = {}) {
@@ -131,15 +161,66 @@ const commands = [
           { autocomplete: true },
         ),
         "Which watch to change (needed when the repository has several)",
-      ).addStringOption((option) =>
-        option
-          .setName("reset")
-          .setDescription("Clear a setting")
-          .addChoices(
-            { name: "Channel (use the server channel)", value: "channel" },
-            { name: "Ping role (no ping)", value: "ping_role" },
-          ),
-      ),
+      )
+        .addStringOption((option) =>
+          option
+            .setName("filter")
+            .setDescription("Releases/tags: tag pattern like v*. Issues/PRs: label names. Comma-separated")
+            .setMaxLength(200),
+        )
+        .addBooleanOption((option) =>
+          option.setName("skip_bots").setDescription("Skip bots, [skip ci] and chore: commits (commits, issues, PRs)"),
+        )
+        .addBooleanOption((option) =>
+          option.setName("files_only").setDescription("Only announce releases that have files to download"),
+        )
+        .addBooleanOption((option) =>
+          option.setName("threads").setDescription("Open a discussion thread under each announcement"),
+        )
+        .addBooleanOption((option) =>
+          option.setName("dm").setDescription("Send this watch's announcements to you by DM instead of a channel"),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("digest")
+            .setDescription("Post one summary a day or week instead of each item (commits, tags, issues, PRs)")
+            .addChoices(
+              { name: "Off (post each item)", value: "off" },
+              { name: "Daily", value: "daily" },
+              { name: "Weekly", value: "weekly" },
+            ),
+        )
+        .addStringOption((option) =>
+          option.setName("color").setDescription("Accent colour as hex, e.g. #5865F2").setMaxLength(7),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("notes")
+            .setDescription("How much of the release notes (or issue/PR text) to show")
+            .addChoices(
+              { name: "Full", value: "full" },
+              { name: "Short (first lines)", value: "short" },
+              { name: "Hidden", value: "hidden" },
+            ),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("title")
+            .setDescription("Release title, using {repo}, {version} and {name}, e.g. \"{name} is out!\"")
+            .setMaxLength(150),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("reset")
+            .setDescription("Clear a setting")
+            .addChoices(
+              { name: "Channel (use the server channel)", value: "channel" },
+              { name: "Ping role (no ping)", value: "ping_role" },
+              { name: "Filter (announce everything)", value: "filter" },
+              { name: "Colour (default)", value: "color" },
+              { name: "Title (default)", value: "title" },
+            ),
+        ),
     )
     .addSubcommand((subcommand) =>
       subcommand.setName("list").setDescription("Show monitored repositories"),
@@ -200,11 +281,39 @@ const commands = [
     .setContexts(InteractionContextType.Guild)
     .setDescription("Show when repositories were last checked and any errors"),
   new SlashCommandBuilder()
+    .setName("latest")
+    .setContexts(InteractionContextType.Guild)
+    .setDescription("Show a repository's latest release with download buttons (only you see it)")
+    .addStringOption((option) =>
+      option
+        .setName("repository")
+        .setDescription("GitHub repository in owner/name format")
+        .setRequired(true)
+        .setMaxLength(100),
+    )
+    .addBooleanOption((option) =>
+      option.setName("prereleases").setDescription("Include pre-releases (default: no)"),
+    ),
+  new SlashCommandBuilder()
+    .setName("github")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setContexts(InteractionContextType.Guild)
+    .setDescription("Connect this server's own GitHub, for private repositories")
+    .addSubcommand((subcommand) =>
+      subcommand.setName("connect").setDescription("Install the GitHub app on your account or organization for this server"),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand.setName("status").setDescription("Show which GitHub account this server is connected to"),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand.setName("disconnect").setDescription("Stop using this server's GitHub connection"),
+    ),
+  new SlashCommandBuilder()
     .setName("help")
     .setDescription("Show what the bot does and its commands"),
 ];
 
-const BOT_SUMMARY = "Announces new GitHub releases, deployments (like website updates), tags and commits in your Discord server, with download buttons and optional role pings.";
+const BOT_SUMMARY = "Announces new GitHub releases, deployments (like website updates), tags, commits, issues and merged pull requests in your Discord server, with download buttons and optional role pings.";
 
 // Permissions requested by the "Add to your server" button:
 // View Channels, Send Messages, Embed Links, and Mention @everyone, @here,
@@ -214,6 +323,8 @@ const INVITE_PERMISSIONS = (
   | PermissionFlagsBits.SendMessages
   | PermissionFlagsBits.EmbedLinks
   | PermissionFlagsBits.MentionEveryone
+  | PermissionFlagsBits.CreatePublicThreads
+  | PermissionFlagsBits.SendMessagesInThreads
 ).toString();
 
 // Shown by /help, in this order.
@@ -221,11 +332,13 @@ const COMMAND_HELP = [
   ["help", "Show what the bot does and its commands"],
   ["channel set", "Choose the announcement channel"],
   ["channel show", "Show the announcement channel"],
-  ["repo add", "Watch a repository's releases, deployments, tags or commits (pick several at once)"],
-  ["repo settings", "Change a watch's channel, ping role, branch or pre-releases"],
+  ["repo add", "Watch releases, deployments, tags, commits, issues, merged PRs or stars (pick several)"],
+  ["repo settings", "Channel, ping, filters, threads, DMs, daily/weekly digest, colour and title"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
   ["announce", "Post a release, tag, commit or deployment now"],
+  ["latest", "See a repository's latest release (anyone can use it; only you see it)"],
+  ["github connect", "Connect your own GitHub so this server can watch private repositories"],
   ["status", "See when repositories were last checked and any errors"],
 ];
 
@@ -360,6 +473,33 @@ function describeSubscription(subscription) {
   if (subscription.ping_role_id) {
     parts.push(`pings <@&${subscription.ping_role_id}>`);
   }
+  if (subscription.dm) {
+    parts.push(subscription.added_by ? `DMs <@${subscription.added_by}>` : "DMs");
+  }
+  if (subscription.filter) {
+    parts.push(`filter \`${subscription.filter}\``);
+  }
+  if (subscription.skip_bots) {
+    parts.push("skips bots");
+  }
+  if (subscription.files_only) {
+    parts.push("only with files");
+  }
+  if (subscription.threads) {
+    parts.push("threads");
+  }
+  if (subscription.digest) {
+    parts.push(`${subscription.digest} digest`);
+  }
+  if (Number.isInteger(subscription.color)) {
+    parts.push(`colour #${subscription.color.toString(16).padStart(6, "0")}`);
+  }
+  if (subscription.notes && subscription.notes !== "full") {
+    parts.push(`${subscription.notes} notes`);
+  }
+  if (subscription.title) {
+    parts.push(`title "${subscription.title}"`);
+  }
   return parts.join(" · ");
 }
 
@@ -442,7 +582,12 @@ function createCommandHandler({
   pollIntervalSeconds = 300,
   hasGithubToken = false,
   canUsePrivateRepositories = () => false,
+  // The server's own GitHub connection (GitHub App), or the bot's client.
+  githubFor = () => null,
+  githubApp = null,
 }) {
+  const clientFor = (guildId) => githubFor(guildId) ?? github;
+  const latestCooldowns = new Map();
   /**
    * The bot's GitHub token may see private repositories. Only servers the bot
    * owner trusts may use those; everyone else gets the same answer as for a
@@ -452,7 +597,7 @@ function createCommandHandler({
     if (canUsePrivateRepositories(guildId)) {
       return;
     }
-    const info = await github.getRepository(repository);
+    const info = await clientFor(guildId).getRepository(repository);
     if (info.private) {
       throw new Error(`Repository ${repository} was not found or is not accessible.`);
     }
@@ -480,7 +625,7 @@ function createCommandHandler({
     const guildId = interaction.guildId;
     const chosen = interaction.options.getString("watch");
     if (chosen && !WATCH_TYPES.includes(chosen)) {
-      throw new Error("Choose what to watch: releases, deployments, tags or commits.");
+      throw new Error("Choose what to watch: releases, deployments, tags, commits, issues, pull requests or stars.");
     }
     const settings = {
       branch: normalizeBranch(interaction.options.getString("branch")),
@@ -586,7 +731,7 @@ function createCommandHandler({
     const added = [];
     for (const watch of WATCH_TYPES.filter((type) => watches.includes(type))) {
       try {
-        const baseline = await createBaseline(github, {
+        const baseline = await createBaseline(clientFor(guildId), {
           repository,
           watch,
           branch: watch === "commits" ? settings.branch : null,
@@ -600,6 +745,8 @@ function createCommandHandler({
           pingRoleId: settings.pingRoleId,
           includePrereleases: settings.includePrereleases,
           checkpoint: baseline.checkpoint,
+          addedBy: interaction.user?.id ?? null,
+          dm: watch === "stars",
         });
         added.push(watch);
         lines.push(`Now watching **${repository}** (${describeSubscription(store.getSubscription(guildId, repository, watch))}).`);
@@ -618,6 +765,9 @@ function createCommandHandler({
       }
       if (!settings.channel && !store.getChannel(guildId)) {
         lines.push("No announcement channel is set yet. Use `/channel set` to choose one.");
+      }
+      if (added.includes("stars")) {
+        lines.push("Star milestones are sent to you by DM. Change it with `/repo settings` and `dm`.");
       }
       if (settings.warning) {
         lines.push(settings.warning);
@@ -654,7 +804,19 @@ function createCommandHandler({
     const role = interaction.options.getRole("ping_role");
     const prereleases = interaction.options.getBoolean("prereleases");
     const reset = interaction.options.getString("reset");
-    const anyChange = branchInput !== null || environmentInput !== null || channel || role || prereleases !== null || reset;
+    const extra = {
+      filter: interaction.options.getString("filter"),
+      skip_bots: interaction.options.getBoolean("skip_bots"),
+      files_only: interaction.options.getBoolean("files_only"),
+      threads: interaction.options.getBoolean("threads"),
+      dm: interaction.options.getBoolean("dm"),
+      digest: interaction.options.getString("digest"),
+      color: interaction.options.getString("color"),
+      notes: interaction.options.getString("notes"),
+      title: interaction.options.getString("title"),
+    };
+    const anyChange = branchInput !== null || environmentInput !== null || channel || role || prereleases !== null || reset
+      || Object.values(extra).some((value) => value !== null);
 
     const { subscription, all } = pickWatch(guildId, repository, watchOption);
     if (!subscription) {
@@ -719,6 +881,62 @@ function createCommandHandler({
     if (prereleases !== null) {
       changes.include_prereleases = prereleases;
     }
+    for (const [name, watches] of Object.entries(SETTING_WATCHES)) {
+      if (extra[name] !== null && !watches.includes(watch)) {
+        throw new Error(`\`${name}\` only applies to ${watches.map((item) => `**${WATCH_NAMES[item]}**`).join(", ")} watches.`);
+      }
+    }
+    if (extra.filter !== null) {
+      const filter = extra.filter.trim();
+      if (/[\u0000-\u001f]/.test(filter)) {
+        throw new Error("That isn't a valid filter.");
+      }
+      changes.filter = filter || null;
+    }
+    for (const name of ["skip_bots", "files_only", "threads"]) {
+      if (extra[name] !== null) {
+        changes[name] = extra[name];
+      }
+    }
+    if (extra.dm !== null) {
+      changes.dm = extra.dm;
+      if (extra.dm) {
+        // Direct messages go to whoever turns them on.
+        changes.added_by = interaction.user.id;
+        notes.push("Announcements for this watch will be sent to you by DM. Keep DMs from server members open, or they can't be delivered.");
+      }
+    }
+    if (extra.threads) {
+      const botPermissions = interaction.appPermissions;
+      if (botPermissions && !botPermissions.has(PermissionFlagsBits.CreatePublicThreads)) {
+        notes.push("Note: I need the **Create Public Threads** permission to open threads.");
+      }
+    }
+    if (extra.digest !== null) {
+      changes.digest = extra.digest === "off" ? null : extra.digest;
+      changes.last_digest_at = null;
+    }
+    if (extra.color !== null) {
+      changes.color = parseColor(extra.color);
+    }
+    if (extra.notes !== null) {
+      changes.notes = extra.notes === "full" ? null : extra.notes;
+    }
+    if (extra.title !== null) {
+      const title = extra.title.trim();
+      if (/[\u0000-\u001f]/.test(title)) {
+        throw new Error("That isn't a valid title.");
+      }
+      changes.title = title || null;
+    }
+    for (const name of ["filter", "color", "title"]) {
+      if (reset === name) {
+        if (extra[name] !== null) {
+          throw new Error(`Choose either \`${name}\` or \`reset\`, not both.`);
+        }
+        changes[name] = null;
+      }
+    }
 
     const targetChanged = newBranch !== (subscription.branch ?? null)
       || newEnvironment !== (subscription.environment ?? null);
@@ -734,7 +952,7 @@ function createCommandHandler({
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       if (targetChanged) {
-        const baseline = await createBaseline(github, {
+        const baseline = await createBaseline(clientFor(guildId), {
           repository,
           watch,
           branch: newBranch,
@@ -864,7 +1082,7 @@ function createCommandHandler({
     const version = interaction.options.getString("version")?.trim() || null;
     const requested = version && version.toLowerCase() !== "latest" ? version : null;
     const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
-    if (requested && (watch === "commits" || watch === "deployments")) {
+    if (requested && !["releases", "tags"].includes(watch)) {
       await interaction.reply({ content: "`version` only applies to **Releases** and **Tags**.", flags: MessageFlags.Ephemeral });
       return;
     }
@@ -882,7 +1100,7 @@ function createCommandHandler({
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       await checkRepositoryAllowed(interaction.guildId, repository);
-      const built = await buildAnnouncement(repository, watch, {
+      const built = await buildAnnouncement(clientFor(interaction.guildId), repository, watch, {
         requested, includePrereleases, pingRoleId, subscription,
       });
       if (built.error) {
@@ -901,14 +1119,37 @@ function createCommandHandler({
     }
   }
 
-  async function buildAnnouncement(repository, watch, { requested, includePrereleases, pingRoleId, subscription }) {
+  async function buildAnnouncement(github, repository, watch, { requested, includePrereleases, pingRoleId, subscription }) {
+    const style = subscription ? { color: subscription.color, notes: subscription.notes, title: subscription.title } : null;
+    if (watch === "issues") {
+      const [issue] = await github.getIssues(repository);
+      if (!issue) {
+        return { error: `**${repository}** has no issues.` };
+      }
+      return { message: createIssueMessage(repository, issue, { pingRoleId, style }), label: `issue **#${issue.number}**` };
+    }
+    if (watch === "pulls") {
+      const [pull] = await github.getMergedPulls(repository);
+      if (!pull) {
+        return { error: `**${repository}** has no recently merged pull requests.` };
+      }
+      return { message: createPullMessage(repository, pull, { pingRoleId, style }), label: `pull request **#${pull.number}**` };
+    }
+    if (watch === "stars") {
+      const info = await github.getRepository(repository);
+      const milestone = starMilestone(info.stargazers_count ?? 0);
+      if (!milestone) {
+        return { error: `**${repository}** has fewer than 10 stars.` };
+      }
+      return { message: createStarMessage(repository, milestone, info.stargazers_count), label: `star count` };
+    }
     if (watch === "tags") {
       const tags = await github.getTags(repository);
       const tag = requested ? tags.find((item) => item.name === requested) : tags[0];
       if (!tag) {
         return { error: requested ? `**${repository}** has no recent tag called \`${requested}\`.` : `**${repository}** has no tags yet.` };
       }
-      return { message: createTagMessage(repository, tag, { pingRoleId }), label: `tag **${tag.name}**` };
+      return { message: createTagMessage(repository, tag, { pingRoleId, style }), label: `tag **${tag.name}**` };
     }
     if (watch === "commits") {
       const branch = subscription?.branch ?? null;
@@ -917,7 +1158,7 @@ function createCommandHandler({
         return { error: `**${repository}** has no commits${branch ? ` on \`${branch}\`` : ""}.` };
       }
       return {
-        message: createCommitsMessage(repository, branch, commits.slice(0, 1), { pingRoleId }),
+        message: createCommitsMessage(repository, branch, commits.slice(0, 1), { pingRoleId, style }),
         label: `latest commit \`${commits[0].sha.slice(0, 7)}\``,
       };
     }
@@ -930,6 +1171,7 @@ function createCommandHandler({
           return {
             message: createDeploymentMessage(repository, deployment, status, {
               pingRoleId,
+              style,
               changes: await getDeploymentChanges(github, repository, deployment, deployments),
             }),
             label: `deployment to **${deployment.environment}**`,
@@ -948,7 +1190,86 @@ function createCommandHandler({
           : `**${repository}** has no stable releases. Set \`prereleases: True\` to include pre-releases.`,
       };
     }
-    return { message: createReleaseMessage(repository, release, { pingRoleId }), label: `**${release.tag_name || "release"}**` };
+    return { message: createReleaseMessage(repository, release, { pingRoleId, style }), label: `**${release.tag_name || "release"}**` };
+  }
+
+  /** /latest: anyone can look up a release; only they see the answer. */
+  async function handleLatest(interaction) {
+    if (!interaction.inGuild()) {
+      await interaction.reply({ content: "This command can only be used in a server.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    let repository;
+    try {
+      repository = normalizeRepository(interaction.options.getString("repository", true));
+    } catch (error) {
+      await interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const now = Date.now();
+    const last = latestCooldowns.get(interaction.user.id) ?? 0;
+    if (now - last < 10_000) {
+      await interaction.reply({ content: "Please wait a few seconds before looking up another release.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    latestCooldowns.set(interaction.user.id, now);
+    if (latestCooldowns.size > 5000) {
+      latestCooldowns.clear();
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      await checkRepositoryAllowed(interaction.guildId, repository);
+      const includePrereleases = interaction.options.getBoolean("prereleases") ?? false;
+      const release = await clientFor(interaction.guildId).getLatestRelease(repository, { includePrereleases });
+      if (!release) {
+        await interaction.editReply(includePrereleases
+          ? `**${repository}** has no releases yet.`
+          : `**${repository}** has no stable releases. Set \`prereleases: True\` to include pre-releases.`);
+        return;
+      }
+      const message = createReleaseMessage(repository, release);
+      await interaction.editReply({ components: message.components, flags: message.flags, allowedMentions: { parse: [] } });
+    } catch (error) {
+      await interaction.editReply(`Couldn't get the latest release of **${repository}**: ${error.message}`);
+    }
+  }
+
+  async function handleGitHub(interaction) {
+    const subcommand = interaction.options.getSubcommand();
+    const connection = store.getGuildGitHub?.(interaction.guildId) ?? null;
+    if (subcommand === "status") {
+      await interaction.reply({
+        content: connection
+          ? `This server uses the GitHub connection of **${connection.account ?? "an account"}** (added by <@${connection.connected_by}> ${relativeTime(connection.connected_at)}). Its private repositories that the app was given access to can be watched here.`
+          : `This server uses the bot's shared GitHub access (public repositories only).${githubApp ? ` Use ${commandMention("github connect", getCommandIds())} to connect your own.` : ""}`,
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
+      });
+      return;
+    }
+    if (subcommand === "disconnect") {
+      store.removeGuildGitHub?.(interaction.guildId);
+      await interaction.reply({
+        content: connection
+          ? "Disconnected. This server now uses the bot's shared access, so watches of private repositories will stop working. To remove the app from GitHub too, uninstall it in your GitHub settings under Applications."
+          : "This server wasn't connected to GitHub.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    if (!githubApp) {
+      await interaction.reply({ content: "Connecting your own GitHub isn't set up on this bot yet.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.reply({
+      content: [
+        "Install the GitHub app on the account or organization that owns your repositories, and choose which repositories it may see.",
+        "GitHub then asks you to sign in, to confirm you can manage that installation. The link is only for you and works for 15 minutes.",
+        connection ? `\nThis replaces the current connection (**${connection.account ?? "an account"}**).` : "",
+      ].join("\n"),
+      components: [{ type: 1, components: [linkButton("Connect GitHub", githubApp.installUrl(interaction.guildId, interaction.user.id))] }],
+      flags: MessageFlags.Ephemeral,
+    });
   }
 
   async function handleStatus(interaction) {
@@ -958,7 +1279,9 @@ function createCommandHandler({
       `**Checks:** every ${Math.round(pollIntervalSeconds / 60) || 1} min`
         + (status.lastPollFinishedAt ? ` · last finished ${relativeTime(status.lastPollFinishedAt)}` : " · no check has finished yet")
         + (status.lastPollStartedAt ? ` · next ${relativeTime(status.lastPollStartedAt + pollIntervalSeconds * 1000)}` : ""),
-      `**GitHub token:** ${hasGithubToken ? "set" : "not set (lower rate limit, public repositories only)"}`,
+      store.getGuildGitHub?.(interaction.guildId)
+        ? `**GitHub:** connected to **${store.getGuildGitHub(interaction.guildId).account ?? "an account"}**`
+        : `**GitHub token:** ${hasGithubToken ? "set" : "not set (lower rate limit, public repositories only)"}`,
       `**Server channel:** ${store.getChannel(interaction.guildId) ? `<#${store.getChannel(interaction.guildId)}>` : "not set"}`,
       "",
       "",
@@ -980,7 +1303,11 @@ function createCommandHandler({
       await interaction.reply(buildHelpMessage(getCommandIds(), { clientId, supportServerUrl }));
       return;
     }
-    if (!["repo", "channel", "announce", "status"].includes(interaction.commandName)) {
+    if (interaction.commandName === "latest") {
+      await handleLatest(interaction);
+      return;
+    }
+    if (!["repo", "channel", "announce", "status", "github"].includes(interaction.commandName)) {
       return;
     }
     if (!await ensureManager(interaction)) {
@@ -993,6 +1320,8 @@ function createCommandHandler({
       await handleChannel(interaction);
     } else if (interaction.commandName === "announce") {
       await handleAnnounce(interaction);
+    } else if (interaction.commandName === "github") {
+      await handleGitHub(interaction);
     } else {
       await handleStatus(interaction);
     }

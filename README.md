@@ -5,8 +5,11 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Features
 
 - `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
-- Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, and **commits** on a branch. A repository can have several watches, each with its own settings.
-- Per-watch options: skip pre-releases, ping a role, and post to a different channel.
+- Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, **commits** on a branch, new **issues**, merged **pull requests**, and **star milestones** (sent by DM). A repository can have several watches, each with its own settings.
+- Per-watch options: skip pre-releases, ping a role, post to a different channel or by DM, filters (tag patterns like `v*`, issue/PR labels, skip bots and `[skip ci]`/`chore:` commits, releases only with files), a discussion thread under each announcement, a daily or weekly digest instead of one post per item, and a custom colour, title and notes length.
+- When a release's notes or files change within a week of being announced, the announcement is edited to match.
+- `/latest` lets anyone see a repository's latest release with download buttons, visible only to them.
+- `/github connect` lets each server connect its own GitHub (through a GitHub App), so it can watch its own private repositories without access to anyone else's.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
 - Announcements use Discord's newer message layout (Components V2): a colored container with the repository, a linked title, release notes, a "View on GitHub" button, and download buttons for release files.
 - `/announce` posts a release, tag, commit or deployment on demand; `/status` shows when each repository was last checked and any errors.
@@ -42,10 +45,12 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/channel set channel:#releases` | Set the server's announcement channel |
 | `/channel show` | Show the current announcement channel |
 | `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Start watching a repository. Leave out `watch` to tick several watches at once from a menu |
-| `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [reset]` | Change a repository's settings, or show them when no options are given |
+| `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [filter] [skip_bots] [files_only] [threads] [dm] [digest] [color] [notes] [title] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name [watch]` | Stop watching a repository, or just one of its watches |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [watch] [version] [prereleases] [ping_role]` | Post now. `watch` picks a release (default), tag, the latest commit, or the latest successful deployment. `version` is a release or tag name, or `latest` (the default); `latest` skips pre-releases unless `prereleases` is true |
+| `/latest repository:owner/name [prereleases]` | Show the latest release with download buttons, only to you. Anyone can use it |
+| `/github connect` / `status` / `disconnect` | Connect this server's own GitHub account or organization for private repositories |
 | `/help` | Show what the bot does, its commands (clickable), and buttons to add the bot or join the support server. Anyone can use it |
 | `/status` | Show check timing, GitHub token status, and each repository's last check and error |
 
@@ -57,9 +62,28 @@ Options:
 - `channel`: post this repository's announcements in a different channel than the server's default.
 - `ping_role`: a role to ping with each announcement. Other mentions in release notes are always blocked.
 - `prereleases`: set to `False` to skip pre-releases such as betas. Drafts are never announced.
-- `reset`: clear the per-repository channel or ping role.
+- `filter`: for releases and tags, tag patterns such as `v*` or `v*, stable-*` (`*` and `?` wildcards). For issues and pull requests, label names; only items with one of them are announced.
+- `skip_bots`: skip commits, issues and pull requests from bots, and commits marked `[skip ci]` or starting with `chore:`.
+- `files_only`: only announce releases with files to download. A release without files is retried for an hour, since files are often uploaded right after publishing.
+- `threads`: open a discussion thread under each announcement (needs the **Create Public Threads** permission).
+- `dm`: send this watch's announcements to you by direct message instead of a channel. Star milestone watches use DMs by default.
+- `digest`: `Daily` or `Weekly` posts one summary instead of each commit, tag, issue or pull request.
+- `color`, `notes`, `title`: the accent colour (hex), how much of the release notes to show (`Full`, `Short`, `Hidden`), and a release title template using `{repo}`, `{version}` and `{name}`.
+- `reset`: clear the per-repository channel, ping role, filter, colour or title.
 
 Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
+
+## Per-server GitHub connections (optional)
+
+Servers can connect their own GitHub so they can watch their private repositories. The bot then uses that server's GitHub App installation for all of its watches, which can only see the repositories its owner chose.
+
+1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps → New GitHub App):
+   - **Callback URL**: `PUBLIC_URL/github/setup` (for example `http://your-server-ip:port/github/setup`), and turn on **Request user authorization (OAuth) during installation**.
+   - Turn off **Webhook**.
+   - **Repository permissions** (read-only): Contents, Metadata, Issues, Pull requests, Deployments.
+   - **Where can this GitHub App be installed?** Any account.
+2. Generate a private key and a client secret, then set `GITHUB_APP_ID`, `GITHUB_APP_SLUG` (the app's URL name), `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` (the `.pem` contents, with newlines as `\n`, or base64) or `GITHUB_APP_PRIVATE_KEY_PATH`, and `PUBLIC_URL` (the address of the bot's web server).
+3. In Discord, run `/github connect`, install the app, and sign in when GitHub asks. Signing in proves that you can access that installation, so nobody can connect someone else's.
 
 ## Docker
 

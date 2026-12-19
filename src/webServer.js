@@ -179,7 +179,13 @@ ${data.avatarUrl ? `<meta property="og:image" content="${escapeHtml(data.avatarU
  *  - GET /admin  the private dashboard, behind a password (any username)
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, log = console }) {
+function renderMessagePage(title, message) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
+<style>body{font-family:system-ui,sans-serif;background:#313338;color:#dbdee1;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;padding:32px;background:#2b2d31;border-radius:12px}h1{font-size:20px;color:#fff;margin:0 0 12px}p{line-height:1.5;margin:0}</style>
+</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
+}
+
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, githubSetupPath = null, onGitHubSetup = null, log = console }) {
   // Wrong dashboard passwords per address, to slow down guessing.
   const failedLogins = new Map();
   const server = http.createServer((request, response) => {
@@ -192,6 +198,26 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
     };
     const path = request.url?.split("?")[0];
 
+    if (githubSetupPath && onGitHubSetup && path === githubSetupPath) {
+      if (request.method !== "GET") return finish(405, "Use GET");
+      const query = new URL(request.url, "http://localhost").searchParams;
+      Promise.resolve(onGitHubSetup(query))
+        .catch((error) => {
+          log.warn?.(`GitHub connection failed: ${error.message}`);
+          return { ok: false, message: error.message };
+        })
+        .then(({ ok, message }) => {
+          response.writeHead(ok ? 200 : 400, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+          });
+          response.end(renderMessagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message));
+        });
+      return;
+    }
     if (path === VOTE_PATH && voteSecret) {
       return handleVote(request, response, finish, { voteSecret, onVote, log });
     }
@@ -260,6 +286,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
     const parts = [];
     if (getPublicData) parts.push("public page at /");
     if (dashboardPassword) parts.push("dashboard at /admin");
+    if (onGitHubSetup) parts.push(`GitHub setup at ${githubSetupPath}`);
     if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
     log.info(`Web server on port ${server.address().port}: ${parts.join(", ")}.`);
   });

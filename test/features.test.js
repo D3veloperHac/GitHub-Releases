@@ -59,7 +59,7 @@ function setup({ channel = fakeChannel(), github = {} } = {}) {
 
 test("all slash commands build valid Discord payloads", () => {
   const names = commands.map((command) => command.toJSON().name);
-  assert.deepEqual(names, ["repo", "channel", "announce", "status", "help"]);
+  assert.deepEqual(names, ["repo", "channel", "announce", "status", "latest", "github", "help"]);
 });
 
 test("pre-releases and drafts are skipped when disabled, but the checkpoint still advances", async () => {
@@ -371,7 +371,7 @@ test("/help uses the new layout with clickable commands and invite buttons", asy
 
   const message = buildHelpMessage(ids, { clientId: "999", supportServerUrl: "https://discord.gg/abc123" });
   assert.equal(message.flags, (1 << 15) | (1 << 6)); // Components V2 + ephemeral
-  assert.match(messageText(message), /<\/repo settings:2{19}>\n-# Change/);
+  assert.match(messageText(message), /<\/repo settings:2{19}>\n-# Channel, ping/);
   assert.match(messageText(message), /<\/status:5{19}>/);
   assert.match(messageText(message), /<\/channel show:3{19}>/);
   const buttons = buttonsOf(message);
@@ -380,7 +380,7 @@ test("/help uses the new layout with clickable commands and invite buttons", asy
   const invite = new URL(buttons[0].url);
   assert.equal(invite.searchParams.get("client_id"), "999");
   assert.equal(invite.searchParams.get("scope"), "bot applications.commands");
-  assert.equal(invite.searchParams.get("permissions"), String(1024 + 2048 + 16384 + 131072));
+  assert.equal(invite.searchParams.get("permissions"), String(1024 + 2048 + 16384 + 131072 + 34359738368 + 274877906944));
   assert.equal(buttons[1].url, "https://discord.gg/abc123");
 
   assert.deepEqual(buttonsOf(buildHelpMessage(ids, { clientId: "999" })).map((button) => button.label), ["Add to your server"]);
@@ -591,6 +591,9 @@ test("/repo add can add several watches from the menu", async () => {
     getTags: async () => [],
   };
   const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github });
+  for (const watch of ["issues", "pulls", "stars"]) {
+    store.addSubscription("g", "o/r", null, { watch, checkpoint: "0" });
+  }
 
   let interaction = fakeInteraction({
     commandName: "repo", subcommand: "add",
@@ -599,7 +602,7 @@ test("/repo add can add several watches from the menu", async () => {
   });
   await handle(interaction);
   const options = interaction.menus[0][0].components[0].options.map((option) => option.value);
-  assert.deepEqual(options, ["releases", "deployments", "commits"]); // tags already exists
+  assert.deepEqual(options, ["releases", "deployments", "commits"]); // the others already exist
   assert.match(interaction.replies[0], /Already watching: tags/);
   const result = interaction.replies.at(-1);
   assert.match(result, /\(releases\)/);
@@ -651,4 +654,58 @@ test("/announce can post each kind of watch", async () => {
   interaction = fakeInteraction({ commandName: "announce", options: { repository: "o/r", watch: "commits", version: "v1" } });
   await handle(interaction);
   assert.match(interaction.replies[0], /only applies to \*\*Releases\*\* and \*\*Tags\*\*/);
+});
+
+test("/repo settings changes filters, digest, template and DMs; /latest works for anyone", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  store.addSubscription("g", "o/r", 1);
+  store.addSubscription("g", "o/r", null, { watch: "commits", checkpoint: "a" });
+  const github = {
+    getRepository: async () => ({ private: true }),
+    getLatestRelease: async () => ({ id: 9, tag_name: "v9", html_url: "https://github.com/o/r/releases/9", assets: [] }),
+  };
+  const handle = createCommandHandler({ canUsePrivateRepositories: (guildId) => guildId === "trusted", store, github });
+
+  let interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: {
+    repository: "o/r", watch: "releases", filter: "v*", files_only: true, threads: true, color: "#5865F2", notes: "short", title: "{name} is out", dm: true,
+  } });
+  await handle(interaction);
+  let subscription = store.getSubscription("g", "o/r", "releases");
+  assert.equal(subscription.filter, "v*");
+  assert.equal(subscription.files_only, true);
+  assert.equal(subscription.threads, true);
+  assert.equal(subscription.color, 0x5865f2);
+  assert.equal(subscription.notes, "short");
+  assert.equal(subscription.title, "{name} is out");
+  assert.equal(subscription.dm, true);
+  assert.equal(subscription.added_by, "u1");
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "releases", digest: "daily" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /only applies to/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "commits", digest: "weekly", skip_bots: true } });
+  await handle(interaction);
+  subscription = store.getSubscription("g", "o/r", "commits");
+  assert.equal(subscription.digest, "weekly");
+  assert.equal(subscription.skip_bots, true);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "settings", options: { repository: "o/r", watch: "releases", reset: "color" } });
+  await handle(interaction);
+  assert.equal(store.getSubscription("g", "o/r", "releases").color, null);
+
+  // /latest needs no Manage Server, and still hides private repositories.
+  interaction = fakeInteraction({ commandName: "latest", options: { repository: "o/r" } });
+  interaction.memberPermissions = { has: () => false };
+  await handle(interaction);
+  assert.match(interaction.replies.at(-1), /not found or is not accessible/);
+  github.getRepository = async () => ({ private: false });
+  interaction = fakeInteraction({ commandName: "latest", options: { repository: "o/r" } });
+  interaction.user = { id: "u2" };
+  interaction.memberPermissions = { has: () => false };
+  const edits = [];
+  interaction.editReply = async (message) => { edits.push(message); };
+  await handle(interaction);
+  assert.match(messageText(edits[0]), /o\/r v9/);
 });

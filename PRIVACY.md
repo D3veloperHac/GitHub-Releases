@@ -16,10 +16,15 @@ The bot stores only what it needs to post announcements. For each Discord server
 | GitHub repository names, and the watch mode and branch chosen for each | To know what to check |
 | The last release, tag, or commit already announced | To avoid announcing the same thing twice |
 | The time of the last check and the last error, if any | To show in `/status` |
+| The Discord user ID of whoever added a watch or turned on `dm` | To send that watch's direct messages (such as star milestones) |
+| IDs of announcement messages from the last 7 days | To edit an announcement when its release notes or files change |
+| Queued digest lines (titles and links of commits, tags, issues, pull requests) | To post the daily or weekly digest; deleted once posted |
+| For servers that use `/github connect`: the GitHub App installation ID, the GitHub account name, and the Discord user ID of who connected it | To check that server's repositories with its own GitHub access |
 
 ## What we don't store
 
-- We do **not** store messages, message content, usernames, user IDs, or member lists.
+- We do **not** store message content, usernames, or member lists, and no user IDs other than those listed above.
+- We do **not** store GitHub passwords or tokens. The GitHub sign-in during `/github connect` is only used once, to check you can access the installation, and is then revoked.
 - We do **not** read messages. The bot only receives slash commands and button clicks you send to it, and does not request the Message Content, Server Members, or Presence intents.
 - We do **not** sell, rent, or share data for advertising.
 

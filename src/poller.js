@@ -1,13 +1,89 @@
+const crypto = require("node:crypto");
 const { serverLabel } = require("./serverLabel");
 const { ChannelType } = require("discord.js");
 const {
+  commitLine,
   createCommitsMessage,
   createDeploymentMessage,
+  createDigestMessage,
+  createIssueMessage,
+  createPullMessage,
   createReleaseMessage,
+  createStarMessage,
   createTagMessage,
 } = require("./format");
 
-const MAX_TAGS_PER_CHECK = 10;
+const MAX_ITEMS_PER_CHECK = 10;
+// Releases are watched for edited notes or new files for a week.
+const EDIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+// With "files only", a release without files yet is retried for an hour
+// (CI often uploads files a few minutes after publishing).
+const FILES_WAIT_MS = 60 * 60 * 1000;
+const DIGEST_PERIODS = { daily: 24 * 60 * 60 * 1000, weekly: 7 * 24 * 60 * 60 * 1000 };
+const DIGEST_WATCHES = new Set(["commits", "tags", "issues", "pulls"]);
+const MAX_DIGEST_ITEMS = 500;
+
+/** 10, 50, 100, 250, 500, 1k, 2.5k, 5k, 10k, then every 10k. */
+function starMilestone(stars) {
+  const fixed = [10, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+  if (stars >= 10000) {
+    return Math.floor(stars / 10000) * 10000;
+  }
+  let reached = 0;
+  for (const milestone of fixed) {
+    if (stars >= milestone) {
+      reached = milestone;
+    }
+  }
+  return reached;
+}
+
+/** True when `name` matches one of the comma-separated globs (* and ?), or there's no filter. */
+function matchesGlob(filter, name) {
+  if (!filter) {
+    return true;
+  }
+  return filter.split(",").map((part) => part.trim()).filter(Boolean).some((pattern) => {
+    const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    return new RegExp(`^${source}$`, "i").test(String(name ?? ""));
+  });
+}
+
+/** True when the item has one of the comma-separated labels, or there's no filter. */
+function hasLabel(filter, labels) {
+  if (!filter) {
+    return true;
+  }
+  const wanted = filter.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean);
+  const names = (labels ?? []).map((label) => String(typeof label === "string" ? label : label?.name ?? "").toLowerCase());
+  return wanted.some((label) => names.includes(label));
+}
+
+function isBot(user) {
+  return user?.type === "Bot" || /\[bot\]$/i.test(user?.login ?? "");
+}
+
+/** Commits from bots, and ones marked [skip ci] or starting with "chore:". */
+function isNoiseCommit(commit) {
+  const message = commit.commit?.message ?? "";
+  return isBot(commit.author) || isBot(commit.committer)
+    || /\[(skip ci|ci skip|no ci|skip actions)\]/i.test(message)
+    || /^chore(\([^)]*\))?!?:/i.test(message);
+}
+
+/** What a release announcement shows, to notice when it's edited. */
+function releaseHash(release) {
+  const assets = (release.assets ?? []).map((asset) => [asset.name, asset.size]);
+  return crypto.createHash("sha1")
+    .update(JSON.stringify([release.name, release.tag_name, release.body, release.prerelease, assets]))
+    .digest("hex");
+}
+
+function styleOf(subscription) {
+  return { color: subscription.color ?? null, notes: subscription.notes ?? null, title: subscription.title ?? null };
+}
+
+const MAX_TAGS_PER_CHECK = MAX_ITEMS_PER_CHECK;
 // Deployments still running are re-checked on later checks for up to a day.
 const MAX_PENDING_DEPLOYMENTS = 10;
 const PENDING_DEPLOYMENT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -46,6 +122,18 @@ async function createBaseline(github, { repository, watch = "releases", branch =
   if (watch === "commits") {
     const commits = await github.getCommits(repository, branch);
     return { last_release_id: null, checkpoint: commits[0]?.sha ?? null };
+  }
+  if (watch === "issues") {
+    const issues = await github.getIssues(repository);
+    return { last_release_id: null, checkpoint: String(Math.max(0, ...issues.map((issue) => issue.number))) };
+  }
+  if (watch === "pulls") {
+    const pulls = await github.getMergedPulls(repository);
+    return { last_release_id: null, checkpoint: String(Math.max(0, ...pulls.map((pull) => Date.parse(pull.merged_at) || 0))) };
+  }
+  if (watch === "stars") {
+    const info = await github.getRepository(repository);
+    return { last_release_id: null, checkpoint: String(starMilestone(info.stargazers_count ?? 0)) };
   }
   const baseline = { last_release_id: null, checkpoint: null };
   if (watchesReleases(watch)) {
@@ -141,13 +229,25 @@ function createSharedGitHub(github) {
     getDeployments: shared("getDeployments"),
     getDeploymentStatuses: shared("getDeploymentStatuses"),
     compareCommits: shared("compareCommits"),
+    getIssues: shared("getIssues"),
+    getMergedPulls: shared("getMergedPulls"),
+    getRecentReleases: shared("getRecentReleases"),
+    getRepository: shared("getRepository"),
     requestCount: () => cache.size,
   };
 }
 
 const VISIBILITY_TTL_MS = 60 * 60 * 1000;
 
-function createPoller({ client, store, github: baseGitHub, logger = console, canUsePrivateRepositories = () => false }) {
+function createPoller({
+  client,
+  store,
+  github: baseGitHub,
+  logger = console,
+  canUsePrivateRepositories = () => false,
+  // The GitHub client for a server: its own GitHub App connection, or the bot's.
+  githubFor = () => baseGitHub,
+}) {
   // Whether each repository is private, rechecked hourly, so a repository that
   // turns private stops being announced in servers that may not see it.
   const visibility = new Map();
@@ -163,7 +263,20 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     return info.private;
   }
 
-  let github = baseGitHub;
+  // During a check, one deduplicating wrapper per GitHub client, so servers
+  // sharing a connection share requests, and different connections never do.
+  let sharedClients = null;
+  function githubForGuild(guildId) {
+    const base = githubFor(guildId) ?? baseGitHub;
+    if (!sharedClients) {
+      return base;
+    }
+    if (!sharedClients.has(base)) {
+      sharedClients.set(base, createSharedGitHub(base));
+    }
+    return sharedClients.get(base);
+  }
+
   let currentPoll = null;
   const status = { lastPollStartedAt: null, lastPollFinishedAt: null };
 
@@ -171,17 +284,18 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     if (!currentPoll) {
       status.lastPollStartedAt = Date.now();
       currentPoll = (async () => {
-        github = createSharedGitHub(baseGitHub);
+        sharedClients = new Map();
         try {
           const subscriptions = store.listAllSubscriptions();
           for (const subscription of subscriptions) {
             await pollSubscription(subscription);
           }
+          store.pruneAnnouncements?.(Date.now() - EDIT_WINDOW_MS);
         } catch (error) {
           logger.error(`Release polling failed: ${error.message}`);
         }
       })().finally(() => {
-        github = baseGitHub;
+        sharedClients = null;
         status.lastPollFinishedAt = Date.now();
         currentPoll = null;
       });
@@ -214,10 +328,29 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     }
   }
 
+  /** Where a watch's announcements go: a DM to whoever added it, or a channel. */
+  async function resolveTarget(subscription) {
+    if (subscription.dm) {
+      if (!subscription.added_by) {
+        return { error: "Nobody to send direct messages to. Turn off `dm` or add the watch again." };
+      }
+      const user = await client.users.fetch(subscription.added_by);
+      return { target: await user.createDM(), isDm: true };
+    }
+    const channelId = subscription.channel_id || store.getChannel(subscription.guild_id);
+    if (!channelId) {
+      return { error: "No announcement channel is set." };
+    }
+    const channel = await client.channels.fetch(channelId);
+    if (!channel?.isTextBased() || typeof channel.send !== "function") {
+      return { error: "The announcement channel is unavailable." };
+    }
+    return { target: channel, isDm: false };
+  }
+
   async function pollSubscription(subscription) {
     const { guild_id: guildId, repository } = subscription;
-    const channelId = subscription.channel_id || store.getChannel(guildId);
-    if (!channelId) {
+    if (!subscription.dm && !subscription.channel_id && !store.getChannel(guildId)) {
       record(subscription, "No announcement channel is set.");
       return;
     }
@@ -227,48 +360,159 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
         record(subscription, `Repository ${repository} was not found or is not accessible.`);
         return;
       }
-      const channel = await client.channels.fetch(channelId);
-      if (!channel?.isTextBased() || typeof channel.send !== "function") {
-        record(subscription, "The announcement channel is unavailable.");
+      const { target, isDm, error } = await resolveTarget(subscription);
+      if (error) {
+        record(subscription, error);
         return;
       }
+      const context = { subscription, channel: target, isDm, github: githubForGuild(guildId) };
 
       const watch = subscription.watch ?? "releases";
       if (watch === "tags") {
-        await pollTags(subscription, channel);
+        await pollTags(context);
       } else if (watch === "commits") {
-        await pollCommits(subscription, channel);
+        await pollCommits(context);
+      } else if (watch === "issues") {
+        await pollIssues(context);
+      } else if (watch === "pulls") {
+        await pollPulls(context);
+      } else if (watch === "stars") {
+        await pollStars(context);
+      } else if (watchesDeployments(watch)) {
+        await pollDeployments(context);
       } else {
-        if (watchesReleases(watch)) {
-          await pollReleases(subscription, channel);
-        }
-        if (watchesDeployments(watch)) {
-          await pollDeployments(subscription, channel);
-        }
+        await pollReleases(context);
+        await updateEditedReleases(context);
       }
+      await sendDigestIfDue(context);
       record(subscription, null);
     } catch (error) {
       record(subscription, error.message);
     }
   }
 
-  async function pollReleases(subscription, channel) {
+  function digestPeriod(subscription) {
+    return DIGEST_WATCHES.has(subscription.watch) ? DIGEST_PERIODS[subscription.digest] ?? null : null;
+  }
+
+  /**
+   * Posts one item: straight away, or into the digest when the watch has one.
+   * `digestLines` are the item's lines in a digest.
+   */
+  async function deliver({ subscription, channel, isDm }, message, { digestLines = [], itemKey = null, hash = null, threadName = null } = {}) {
+    if (digestPeriod(subscription)) {
+      const queued = store.listDigestItems(subscription.id).length;
+      for (const line of digestLines.slice(0, Math.max(0, MAX_DIGEST_ITEMS - queued))) {
+        store.addDigestItem(subscription.id, line);
+      }
+      return null;
+    }
+    const sent = await sendAnnouncement(channel, message, logger);
+    if (subscription.threads && !isDm && threadName && typeof sent?.startThread === "function") {
+      try {
+        await sent.startThread({ name: threadName.slice(0, 100), autoArchiveDuration: 1440 });
+      } catch (error) {
+        logger.warn?.(`Couldn't open a thread in server ${serverName(subscription.guild_id)}: ${error.message}`);
+      }
+    }
+    if (itemKey && hash && sent?.id) {
+      store.saveAnnouncement?.(subscription.id, itemKey, { channelId: sent.channelId ?? channel.id, messageId: sent.id, contentHash: hash });
+    }
+    return sent;
+  }
+
+  async function sendDigestIfDue({ subscription, channel }) {
+    const period = digestPeriod(subscription);
+    if (!period) {
+      return;
+    }
+    const now = Date.now();
+    const fresh = store.getSubscription?.(subscription.guild_id, subscription.repository, subscription.watch) ?? subscription;
+    if (!fresh.last_digest_at) {
+      store.updateSubscriptionById(subscription.id, { last_digest_at: now });
+      return;
+    }
+    if (now - fresh.last_digest_at < period) {
+      return;
+    }
+    const items = store.listDigestItems(subscription.id);
+    if (items.length > 0) {
+      await sendAnnouncement(channel, createDigestMessage(subscription.repository, subscription.watch, items.map((item) => item.line), {
+        period: subscription.digest,
+        pingRoleId: subscription.ping_role_id,
+        style: styleOf(subscription),
+      }), logger);
+      store.clearDigestItems(subscription.id, items.at(-1).id);
+      logger.info(`Digest with ${items.length} items in server ${serverName(subscription.guild_id)}`);
+    }
+    store.updateSubscriptionById(subscription.id, { last_digest_at: now });
+  }
+
+  async function pollReleases(context) {
+    const { subscription, github } = context;
     const { guild_id: guildId, repository, last_release_id: lastReleaseId } = subscription;
     const includePrereleases = subscription.include_prereleases !== false;
     const releases = await github.getNewReleases(repository, lastReleaseId);
     for (const release of releases) {
-      const skip = release.draft || (release.prerelease && !includePrereleases);
+      let skip = release.draft || (release.prerelease && !includePrereleases)
+        || !matchesGlob(subscription.filter, release.tag_name);
+      if (!skip && subscription.files_only && !(release.assets?.length > 0)) {
+        const age = Date.now() - Date.parse(release.published_at || release.created_at || 0);
+        if (age < FILES_WAIT_MS) {
+          return; // Files may still be uploading; try again next check.
+        }
+        skip = true;
+      }
       if (!skip) {
-        await sendAnnouncement(channel, createReleaseMessage(repository, release, {
+        await deliver(context, createReleaseMessage(repository, release, {
           pingRoleId: subscription.ping_role_id,
-        }), logger);
+          style: styleOf(subscription),
+        }), { itemKey: release.id, hash: releaseHash(release), threadName: `${release.tag_name || "Release"} discussion` });
         logger.info(`New release in server ${serverName(guildId)}`);
       }
       store.updateSubscriptionById(subscription.id, { last_release_id: release.id });
     }
   }
 
-  async function pollTags(subscription, channel) {
+  /** Edits recent announcements when a release's notes or files change. */
+  async function updateEditedReleases({ subscription, github, isDm }) {
+    if (isDm || typeof store.listRecentAnnouncements !== "function" || typeof github.getRecentReleases !== "function") {
+      return;
+    }
+    const announced = store.listRecentAnnouncements(subscription.id, Date.now() - EDIT_WINDOW_MS);
+    if (announced.length === 0) {
+      return;
+    }
+    const byKey = new Map(announced.map((item) => [item.item_key, item]));
+    const releases = await github.getRecentReleases(subscription.repository, 10);
+    for (const release of releases) {
+      const stored = byKey.get(String(release.id));
+      if (!stored) {
+        continue;
+      }
+      const hash = releaseHash(release);
+      if (hash === stored.content_hash) {
+        continue;
+      }
+      try {
+        const channel = await client.channels.fetch(stored.channel_id);
+        const message = await channel.messages.fetch(stored.message_id);
+        const updated = createReleaseMessage(subscription.repository, release, {
+          pingRoleId: subscription.ping_role_id,
+          style: styleOf(subscription),
+        });
+        await message.edit({ components: updated.components, allowedMentions: { parse: [] } });
+        logger.info(`Updated an edited release in server ${serverName(subscription.guild_id)}`);
+      } catch (error) {
+        logger.warn?.(`Couldn't update an edited release in server ${serverName(subscription.guild_id)}: ${error.message}`);
+      }
+      // Recorded either way, so a deleted message isn't retried every check.
+      store.updateAnnouncementHash(subscription.id, release.id, hash);
+    }
+  }
+
+  async function pollTags(context) {
+    const { subscription, github } = context;
     const { guild_id: guildId, repository } = subscription;
     const tags = await github.getTags(repository);
     const names = tags.map((tag) => tag.name);
@@ -285,12 +529,18 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
       logger.info(`${fresh.length} new tags at once in server ${serverName(guildId)}; announcing the newest ${MAX_TAGS_PER_CHECK}`);
     }
     for (const tag of fresh.slice(-MAX_TAGS_PER_CHECK)) {
-      await sendAnnouncement(channel, createTagMessage(repository, tag, {
-        pingRoleId: subscription.ping_role_id,
-      }), logger);
+      if (matchesGlob(subscription.filter, tag.name)) {
+        await deliver(context, createTagMessage(repository, tag, {
+          pingRoleId: subscription.ping_role_id,
+          style: styleOf(subscription),
+        }), {
+          digestLines: [`[\`${tag.name}\`](https://github.com/${repository}/tree/${encodeURIComponent(tag.name)})`],
+          threadName: `${tag.name} discussion`,
+        });
+        logger.info(`New tag in server ${serverName(guildId)}`);
+      }
       seenSet.add(tag.name);
       store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify([...seenSet]) });
-      logger.info(`New tag in server ${serverName(guildId)}`);
     }
     store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify(names) });
   }
@@ -300,7 +550,8 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
    * live). Deployments that fail, or are replaced before succeeding, are
    * skipped. Ones still running are checked again on the next check.
    */
-  async function pollDeployments(subscription, channel) {
+  async function pollDeployments(context) {
+    const { subscription, github } = context;
     const { guild_id: guildId, repository, environment } = subscription;
     const deployments = await github.getDeployments(repository, environment);
     const state = parseDeploymentCheckpoint(subscription.checkpoint);
@@ -330,10 +581,11 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
         continue;
       }
       if (latest.state === "success") {
-        await sendAnnouncement(channel, createDeploymentMessage(repository, deployment, latest, {
+        await deliver(context, createDeploymentMessage(repository, deployment, latest, {
           pingRoleId: subscription.ping_role_id,
           changes: await getDeploymentChanges(github, repository, deployment, deployments, logger),
-        }), logger);
+          style: styleOf(subscription),
+        }), { threadName: `Deployment to ${deployment.environment || "environment"}` });
         logger.info(`New deployment in server ${serverName(guildId)}`);
       }
     }
@@ -342,7 +594,8 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify({ last, pending: stillPending }) });
   }
 
-  async function pollCommits(subscription, channel) {
+  async function pollCommits(context) {
+    const { subscription, github } = context;
     const { guild_id: guildId, repository, checkpoint: previousSha } = subscription;
     const commits = await github.getCommits(repository, subscription.branch);
     if (commits.length === 0) {
@@ -354,20 +607,114 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     }
 
     const index = commits.findIndex((commit) => commit.sha === previousSha);
-    const fresh = index === -1 ? commits : commits.slice(0, index);
-    if (fresh.length === 0) {
+    const all = index === -1 ? commits : commits.slice(0, index);
+    const fresh = subscription.skip_bots ? all.filter((commit) => !isNoiseCommit(commit)) : all;
+    if (fresh.length > 0) {
+      await deliver(context, createCommitsMessage(repository, subscription.branch, fresh, {
+        previousSha,
+        incomplete: index === -1,
+        pingRoleId: subscription.ping_role_id,
+        style: styleOf(subscription),
+      }), {
+        digestLines: [...fresh].reverse().map(commitLine),
+        threadName: `${fresh.length} new commit${fresh.length === 1 ? "" : "s"}`,
+      });
+      logger.info(`${fresh.length === 1 ? "New commit" : `${fresh.length} new commits`} in server ${serverName(guildId)}`);
+    }
+    if (all.length > 0) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
+    }
+  }
+
+  async function pollIssues(context) {
+    const { subscription, github } = context;
+    const { guild_id: guildId, repository } = subscription;
+    const issues = await github.getIssues(repository);
+    const last = Number(subscription.checkpoint);
+    const newest = Math.max(0, ...issues.map((issue) => issue.number));
+    if (!Number.isFinite(last) || subscription.checkpoint === null) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(newest) });
       return;
     }
-    await sendAnnouncement(channel, createCommitsMessage(repository, subscription.branch, fresh, {
-      previousSha,
-      incomplete: index === -1,
-      pingRoleId: subscription.ping_role_id,
-    }), logger);
-    store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
-    logger.info(`${fresh.length === 1 ? "New commit" : `${fresh.length} new commits`} in server ${serverName(guildId)}`);
+    const fresh = issues.filter((issue) => issue.number > last).sort((a, b) => a.number - b.number).slice(-MAX_ITEMS_PER_CHECK);
+    for (const issue of fresh) {
+      if (hasLabel(subscription.filter, issue.labels) && !(subscription.skip_bots && isBot(issue.user))) {
+        await deliver(context, createIssueMessage(repository, issue, {
+          pingRoleId: subscription.ping_role_id,
+          style: styleOf(subscription),
+        }), {
+          digestLines: [`[#${issue.number}](${issue.html_url}) ${String(issue.title ?? "").slice(0, 100)}`],
+          threadName: `#${issue.number} ${issue.title ?? ""}`,
+        });
+        logger.info(`New issue in server ${serverName(guildId)}`);
+      }
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(issue.number) });
+    }
+    if (newest > last) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(newest) });
+    }
+  }
+
+  async function pollPulls(context) {
+    const { subscription, github } = context;
+    const { guild_id: guildId, repository } = subscription;
+    const pulls = await github.getMergedPulls(repository);
+    const mergedAt = (pull) => Date.parse(pull.merged_at) || 0;
+    const last = Number(subscription.checkpoint);
+    const newest = Math.max(0, ...pulls.map(mergedAt));
+    if (!Number.isFinite(last) || subscription.checkpoint === null) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(newest) });
+      return;
+    }
+    const fresh = pulls.filter((pull) => mergedAt(pull) > last).sort((a, b) => mergedAt(a) - mergedAt(b)).slice(-MAX_ITEMS_PER_CHECK);
+    for (const pull of fresh) {
+      if (hasLabel(subscription.filter, pull.labels) && !(subscription.skip_bots && isBot(pull.user))) {
+        await deliver(context, createPullMessage(repository, pull, {
+          pingRoleId: subscription.ping_role_id,
+          style: styleOf(subscription),
+        }), {
+          digestLines: [`[#${pull.number}](${pull.html_url}) ${String(pull.title ?? "").slice(0, 100)}`],
+          threadName: `#${pull.number} ${pull.title ?? ""}`,
+        });
+        logger.info(`Merged pull request in server ${serverName(guildId)}`);
+      }
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(mergedAt(pull)) });
+    }
+    if (newest > last) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(newest) });
+    }
+  }
+
+  async function pollStars(context) {
+    const { subscription, github } = context;
+    const info = await github.getRepository(subscription.repository);
+    const stars = info.stargazers_count ?? 0;
+    const reached = starMilestone(stars);
+    const last = Number(subscription.checkpoint) || 0;
+    if (subscription.checkpoint === null) {
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(reached) });
+      return;
+    }
+    if (reached > last) {
+      await deliver(context, createStarMessage(subscription.repository, reached, stars));
+      logger.info(`Star milestone in server ${serverName(subscription.guild_id)}`);
+      store.updateSubscriptionById(subscription.id, { checkpoint: String(reached) });
+    }
   }
 
   return { poll, stop, status: () => ({ ...status }) };
 }
 
-module.exports = { hideRepository, getDeploymentChanges, createPoller, createBaseline, createSharedGitHub, sendAnnouncement };
+module.exports = {
+  hideRepository,
+  getDeploymentChanges,
+  createPoller,
+  createBaseline,
+  createSharedGitHub,
+  sendAnnouncement,
+  starMilestone,
+  matchesGlob,
+  hasLabel,
+  isNoiseCommit,
+  releaseHash,
+};

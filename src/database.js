@@ -2,7 +2,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 
-const WATCH_TYPES = ["releases", "deployments", "tags", "commits"];
+const WATCH_TYPES = ["releases", "deployments", "tags", "commits", "issues", "pulls", "stars"];
+
+// Columns added after the first release; added to older databases on start.
+const EXTRA_COLUMNS = [
+  ["added_by", "TEXT"],
+  ["filter", "TEXT"],
+  ["skip_bots", "INTEGER NOT NULL DEFAULT 0"],
+  ["files_only", "INTEGER NOT NULL DEFAULT 0"],
+  ["threads", "INTEGER NOT NULL DEFAULT 0"],
+  ["dm", "INTEGER NOT NULL DEFAULT 0"],
+  ["digest", "TEXT"],
+  ["last_digest_at", "INTEGER"],
+  ["color", "INTEGER"],
+  ["notes", "TEXT"],
+  ["title", "TEXT"],
+];
+const BOOLEAN_COLUMNS = ["skip_bots", "files_only", "threads", "dm"];
 
 const SUBSCRIPTIONS_TABLE = `
   CREATE TABLE IF NOT EXISTS subscriptions (
@@ -50,6 +66,17 @@ const UPDATABLE_FIELDS = new Set([
   "include_prereleases",
   "last_release_id",
   "checkpoint",
+  "filter",
+  "skip_bots",
+  "files_only",
+  "threads",
+  "dm",
+  "digest",
+  "last_digest_at",
+  "color",
+  "notes",
+  "title",
+  "added_by",
 ]);
 
 /**
@@ -106,7 +133,39 @@ function openDatabase(databasePath) {
   `);
   upgradeSubscriptions(db);
   db.exec(SUBSCRIPTIONS_TABLE);
+  const existing = new Set(db.prepare("PRAGMA table_info(subscriptions)").all().map((column) => column.name));
+  for (const [name, type] of EXTRA_COLUMNS) {
+    if (!existing.has(name)) {
+      db.exec(`ALTER TABLE subscriptions ADD COLUMN ${name} ${type}`);
+    }
+  }
   db.exec("CREATE INDEX IF NOT EXISTS subscriptions_repository_idx ON subscriptions(repository)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      subscription_id INTEGER NOT NULL,
+      item_key TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (subscription_id, item_key),
+      FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS digest_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      subscription_id INTEGER NOT NULL,
+      line TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS guild_github (
+      guild_id TEXT PRIMARY KEY,
+      installation_id INTEGER NOT NULL,
+      account TEXT,
+      connected_by TEXT,
+      connected_at INTEGER NOT NULL
+    );
+  `);
   return db;
 }
 
@@ -114,11 +173,15 @@ function rowToSubscription(row) {
   if (!row) {
     return null;
   }
-  return { ...row, include_prereleases: row.include_prereleases === 1 };
+  const subscription = { ...row, include_prereleases: row.include_prereleases === 1 };
+  for (const name of BOOLEAN_COLUMNS) {
+    subscription[name] = row[name] === 1;
+  }
+  return subscription;
 }
 
 // Order used when listing a repository's watches.
-const WATCH_ORDER = `CASE watch WHEN 'releases' THEN 0 WHEN 'deployments' THEN 1 WHEN 'tags' THEN 2 ELSE 3 END`;
+const WATCH_ORDER = `CASE watch WHEN 'releases' THEN 0 WHEN 'deployments' THEN 1 WHEN 'tags' THEN 2 WHEN 'commits' THEN 3 WHEN 'issues' THEN 4 WHEN 'pulls' THEN 5 ELSE 6 END`;
 
 function toUpdate(changes) {
   const entries = Object.entries(changes).filter(([key]) => UPDATABLE_FIELDS.has(key));
@@ -136,10 +199,10 @@ function createStore(db) {
   const addSubscription = db.prepare(`
     INSERT OR IGNORE INTO subscriptions (
       guild_id, repository, last_release_id, watch, branch, environment, channel_id,
-      ping_role_id, include_prereleases, checkpoint
+      ping_role_id, include_prereleases, checkpoint, added_by, dm
     ) VALUES (
       @guildId, @repository, @lastReleaseId, @watch, @branch, @environment, @channelId,
-      @pingRoleId, @includePrereleases, @checkpoint
+      @pingRoleId, @includePrereleases, @checkpoint, @addedBy, @dm
     )
   `);
   const ensureGuild = db.prepare(`
@@ -177,6 +240,8 @@ function createStore(db) {
           pingRoleId: options.pingRoleId ?? null,
           includePrereleases: options.includePrereleases === false ? 0 : 1,
           checkpoint: options.checkpoint ?? null,
+          addedBy: options.addedBy ?? null,
+          dm: options.dm ? 1 : 0,
         }).changes === 1;
       })();
     },
@@ -236,6 +301,7 @@ function createStore(db) {
       return db.transaction(() => {
         const removed = db.prepare("DELETE FROM subscriptions WHERE guild_id = ?").run(guildId).changes;
         db.prepare("DELETE FROM guild_settings WHERE guild_id = ?").run(guildId);
+        db.prepare("DELETE FROM guild_github WHERE guild_id = ?").run(guildId);
         return removed;
       })();
     },
@@ -248,6 +314,49 @@ function createStore(db) {
     },
     recordCheck(id, error = null, checkedAt = Date.now()) {
       db.prepare("UPDATE subscriptions SET last_checked_at = ?, last_error = ? WHERE id = ?").run(checkedAt, error, id);
+    },
+    /** The message an item (for example a release) was announced in, to edit it later. */
+    getAnnouncement(subscriptionId, itemKey) {
+      return db.prepare("SELECT * FROM announcements WHERE subscription_id = ? AND item_key = ?").get(subscriptionId, String(itemKey)) ?? null;
+    },
+    saveAnnouncement(subscriptionId, itemKey, { channelId, messageId, contentHash }, createdAt = Date.now()) {
+      db.prepare(`
+        INSERT INTO announcements (subscription_id, item_key, channel_id, message_id, content_hash, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(subscription_id, item_key) DO UPDATE SET
+          channel_id = excluded.channel_id, message_id = excluded.message_id, content_hash = excluded.content_hash
+      `).run(subscriptionId, String(itemKey), channelId, messageId, contentHash, createdAt);
+    },
+    updateAnnouncementHash(subscriptionId, itemKey, contentHash) {
+      db.prepare("UPDATE announcements SET content_hash = ? WHERE subscription_id = ? AND item_key = ?").run(contentHash, subscriptionId, String(itemKey));
+    },
+    listRecentAnnouncements(subscriptionId, since) {
+      return db.prepare("SELECT * FROM announcements WHERE subscription_id = ? AND created_at >= ?").all(subscriptionId, since);
+    },
+    pruneAnnouncements(before) {
+      return db.prepare("DELETE FROM announcements WHERE created_at < ?").run(before).changes;
+    },
+    addDigestItem(subscriptionId, line, createdAt = Date.now()) {
+      db.prepare("INSERT INTO digest_items (subscription_id, line, created_at) VALUES (?, ?, ?)").run(subscriptionId, line, createdAt);
+    },
+    listDigestItems(subscriptionId) {
+      return db.prepare("SELECT * FROM digest_items WHERE subscription_id = ? ORDER BY id").all(subscriptionId);
+    },
+    clearDigestItems(subscriptionId, upToId) {
+      db.prepare("DELETE FROM digest_items WHERE subscription_id = ? AND id <= ?").run(subscriptionId, upToId);
+    },
+    setGuildGitHub(guildId, { installationId, account, connectedBy }, connectedAt = Date.now()) {
+      db.prepare(`
+        INSERT INTO guild_github (guild_id, installation_id, account, connected_by, connected_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(guild_id) DO UPDATE SET installation_id = excluded.installation_id, account = excluded.account,
+          connected_by = excluded.connected_by, connected_at = excluded.connected_at
+      `).run(guildId, installationId, account ?? null, connectedBy ?? null, connectedAt);
+    },
+    getGuildGitHub(guildId) {
+      return db.prepare("SELECT * FROM guild_github WHERE guild_id = ?").get(guildId) ?? null;
+    },
+    removeGuildGitHub(guildId) {
+      return db.prepare("DELETE FROM guild_github WHERE guild_id = ?").run(guildId).changes;
     },
     close() {
       db.close();
