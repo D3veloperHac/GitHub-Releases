@@ -40,6 +40,8 @@ async function describeForbidden(response, hasToken) {
  */
 function createGitHubClient(token) {
   const warnedOrganizations = new Set();
+  // GitHub's rate limit as of the latest authenticated response.
+  const rate = { limit: null, remaining: null, resetAt: null, updatedAt: null };
   const getToken = typeof token === "function" ? token : async () => token;
 
   async function send(url, useToken) {
@@ -53,6 +55,13 @@ function createGitHubClient(token) {
     }
     const started = Date.now();
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+    const remainingHeader = response.headers?.get?.("x-ratelimit-remaining");
+    if (useToken && remainingHeader !== null && remainingHeader !== undefined) {
+      rate.limit = Number(response.headers.get("x-ratelimit-limit")) || null;
+      rate.remaining = Number(remainingHeader);
+      rate.resetAt = (Number(response.headers.get("x-ratelimit-reset")) || 0) * 1000 || null;
+      rate.updatedAt = Date.now();
+    }
     console.trace?.(`GitHub GET ${url.pathname ?? url}${url.search ?? ""} → ${response.status} in ${Date.now() - started} ms`
       + ` (rate limit left: ${response.headers?.get?.("x-ratelimit-remaining") ?? "?"}${useToken ? "" : ", no token"})`);
     return response;
@@ -126,6 +135,9 @@ function createGitHubClient(token) {
   }
 
   return {
+    /** GitHub's rate limit from the latest response: { limit, remaining, resetAt, updatedAt }. */
+    rateLimit: () => ({ ...rate }),
+
     /**
      * Newest release on the repository's releases list. With
      * includePrereleases: false, pre-releases and drafts are skipped.

@@ -22,6 +22,37 @@ function minimumLevel(env = process.env) {
   return LEVELS[name] ?? LEVELS.info;
 }
 
+// The latest log lines, for the dashboard's live log view.
+const RECENT_LIMIT = 1000;
+const recent = [];
+let nextLogId = 1;
+
+function describe(arg) {
+  if (arg instanceof Error) {
+    return arg.stack ?? arg.message;
+  }
+  if (typeof arg === "string") {
+    return arg;
+  }
+  try {
+    return JSON.stringify(arg);
+  } catch {
+    return String(arg);
+  }
+}
+
+function remember(level, args) {
+  recent.push({ id: nextLogId++, at: Date.now(), level, text: args.map(describe).join(" ").slice(0, 4000) });
+  if (recent.length > RECENT_LIMIT) {
+    recent.splice(0, recent.length - RECENT_LIMIT);
+  }
+}
+
+/** Log lines shown since start (up to the last 1,000), newer than `afterId`. */
+function recentLogs(afterId = 0) {
+  return recent.filter((line) => line.id > afterId);
+}
+
 function addTimestamps(target = console, env = process.env) {
   if (target.__timestamped) {
     return;
@@ -35,6 +66,7 @@ function addTimestamps(target = console, env = process.env) {
       target.trace = (...args) => {
         if (LEVELS.trace >= minimumLevel(env)) {
           target.__write(`[${timestamp()}] ${tag}`, ...args);
+          remember("trace", args);
         }
       };
       continue;
@@ -42,6 +74,7 @@ function addTimestamps(target = console, env = process.env) {
     target[method] = (...args) => {
       if (LEVELS[level] >= minimumLevel(env)) {
         original(`[${timestamp()}] ${tag}`, ...args);
+        remember(level, args);
       }
     };
   }
@@ -53,4 +86,4 @@ function tracing(env = process.env) {
   return minimumLevel(env) === LEVELS.all;
 }
 
-module.exports = { tracing, addTimestamps, timestamp, minimumLevel, LEVELS };
+module.exports = { recentLogs, tracing, addTimestamps, timestamp, minimumLevel, LEVELS };

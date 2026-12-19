@@ -230,6 +230,12 @@ function createBroadcaster({ client, store, logger = console, delayMs = SEND_DEL
         .finally(() => {
           state.finishedAt = Date.now();
           state.items = null;
+          try {
+            store.addBroadcast?.({ ...state, excerpt: broadcast.message.slice(0, 160) });
+            store.addEvent?.("broadcast", { detail: `${state.sent} of ${state.total} delivered` });
+          } catch (error) {
+            logger.error(`Couldn't save the update to the history: ${error.message}`);
+          }
           last = state;
           current = null;
           logger.info(`Update sent: ${state.sent} delivered, ${state.failed} failed, ${state.skipped} skipped`);

@@ -28,6 +28,8 @@ const { syncCommands } = require("./commandSync");
 const { createBotListClient } = require("./botList");
 const { startWebServer } = require("./webServer");
 const { createGitHubApp } = require("./githubApp");
+const { createDashboard } = require("./dashboard");
+const { createDashboardSource } = require("./dashboard/source");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -132,6 +134,7 @@ async function main() {
   }
 
   client.on(Events.GuildCreate, (guild) => {
+    store.addEvent("joined", { guildId: guild.id });
     void sendWelcome(guild, buildWelcomeMessage(commandIds, { supportServerUrl: config.supportServerUrl }))
       .catch((error) => console.error(`Couldn't welcome server "${serverLabel(guild.name, guild.id)}": ${error.message}`));
   });
@@ -144,6 +147,7 @@ async function main() {
     }
     try {
       store.removeGuild(guild.id);
+      store.addEvent("left", { guildId: guild.id, detail: guild.name });
       updatePresence();
       console.info(`Removed from server "${serverLabel(guild.name, guild.id)}", its settings were deleted`);
     } catch (error) {
@@ -215,60 +219,69 @@ async function main() {
 
     if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp) && !webServer) {
       const connectGitHub = async (query, target) => {
-          if (query.get("setup_action") === "request") {
-            return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
+        if (query.get("setup_action") === "request") {
+          return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
+        }
+        if (!target) {
+          return { ok: false, message: "This link has expired or isn't valid. Run /github connect in your server again." };
+        }
+        const installationId = query.get("installation_id");
+        const code = query.get("code");
+        if (!/^\d{1,20}$/.test(installationId ?? "") || !code) {
+          return { ok: false, message: "GitHub didn't send the installation details. Make sure \"Request user authorization (OAuth) during installation\" is on in the app's settings, then try again." };
+        }
+        const guild = readyClient.guilds.cache.get(target.guildId);
+        if (!guild) {
+          return { ok: false, message: "The bot isn't in that server anymore." };
+        }
+        const { account } = await githubApp.verifyInstaller(code, installationId);
+        githubApp.forget(installationId);
+        store.setGuildGitHub(target.guildId, { installationId: Number(installationId), account, connectedBy: target.userId });
+        console.info(`Server "${serverLabel(guild.name, guild.id)}" connected GitHub`);
+        store.addEvent("github", { guildId: guild.id, detail: account });
+        return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and go back to Discord.` };
+      };
+      const submitUpdate = async (values, { action, confirmed }) => {
+        const update = normalizeBroadcast({
+          style: values.style,
+          title: values.title,
+          message: values.message,
+          color: values.color,
+          imageUrl: values.image,
+        });
+        if (action === "test") {
+          if (botOwners.size === 0) {
+            throw new Error("No bot owner is known. Set BOT_OWNER_IDS to your Discord user ID.");
           }
-          if (!target) {
-            return { ok: false, message: "This link has expired or isn't valid. Run /github connect in your server again." };
+          const sent = await broadcaster.sendTest(update, [...botOwners]);
+          return `Sent a test to ${sent === 1 ? "your" : `${sent} owners'`} DMs. Check Discord, then send it for real.`;
+        }
+        if (action === "send") {
+          if (!confirmed) {
+            throw new Error("Tick \"I'm sure\" to send it to every server.");
           }
-          const installationId = query.get("installation_id");
-          const code = query.get("code");
-          if (!/^\d{1,20}$/.test(installationId ?? "") || !code) {
-            return { ok: false, message: "GitHub didn't send the installation details. Make sure \"Request user authorization (OAuth) during installation\" is on in the app's settings, then try again." };
-          }
-          const guild = readyClient.guilds.cache.get(target.guildId);
-          if (!guild) {
-            return { ok: false, message: "The bot isn't in that server anymore." };
-          }
-          const { account } = await githubApp.verifyInstaller(code, installationId);
-          githubApp.forget(installationId);
-          store.setGuildGitHub(target.guildId, { installationId: Number(installationId), account, connectedBy: target.userId });
-          console.info(`Server "${serverLabel(guild.name, guild.id)}" connected GitHub`);
-          return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and go back to Discord.` };
-        };
+          const { total } = broadcaster.start(update, { target: values.send_to === "channel" ? "channel" : "dm", by: "the dashboard" });
+          return `Sending to ${total} servers (about ${Math.max(1, Math.ceil(total * 1.2 / 60))} min). Refresh this page to see progress.`;
+        }
+        throw new Error("Choose \"Send test\" or \"Send to all servers\".");
+      };
+      const dashboard = config.dashboardPassword ? createDashboard({
+        password: config.dashboardPassword,
+        submitUpdate,
+        publicUrl: config.githubApp.publicUrl,
+        source: createDashboardSource({
+          client: readyClient,
+          store,
+          github,
+          getPoller: () => poller,
+          broadcaster,
+          botOwners,
+          config,
+          startedAt,
+        }),
+      }) : null;
       webServer = startWebServer({
-        broadcast: {
-          info: () => ({
-            servers: readyClient.guilds.cache.size,
-            preview: { dm: broadcaster.preview("dm"), channel: broadcaster.preview("channel") },
-            status: broadcaster.status(),
-            owners: botOwners.size,
-          }),
-          submit: async (values, { action, confirmed }) => {
-            const update = normalizeBroadcast({
-              style: values.style,
-              title: values.title,
-              message: values.message,
-              color: values.color,
-              imageUrl: values.image,
-            });
-            if (action === "test") {
-              if (botOwners.size === 0) {
-                throw new Error("No bot owner is known. Set BOT_OWNER_IDS to your Discord user ID.");
-              }
-              const sent = await broadcaster.sendTest(update, [...botOwners]);
-              return `Sent a test to ${sent === 1 ? "your" : `${sent} owners'`} DMs. Check Discord, then send it for real.`;
-            }
-            if (action === "send") {
-              if (!confirmed) {
-                throw new Error("Tick \"I'm sure\" to send it to every server.");
-              }
-              const { total } = broadcaster.start(update, { target: values.send_to === "channel" ? "channel" : "dm", by: "the dashboard" });
-              return `Sending to ${total} servers (about ${Math.max(1, Math.ceil(total * 1.2 / 60))} min). Refresh this page to see progress.`;
-            }
-            throw new Error("Choose \"Send test\" or \"Send to all servers\".");
-          },
-        },
+        dashboard,
         githubSetupPath: githubApp?.callbackPath ?? null,
         onGitHubSetup: githubApp ? async (query) => {
           const target = githubApp.verifyState(query.get("state"));
@@ -301,20 +314,6 @@ async function main() {
           termsUrl: `${SOURCE_URL}/blob/main/TERMS.md`,
           privacyUrl: `${SOURCE_URL}/blob/main/PRIVACY.md`,
         }) : null,
-        getDashboardData: () => ({
-          botName: readyClient.user.username,
-          canBroadcast: true,
-          servers: readyClient.guilds.cache.size,
-          uptimeMs: Date.now() - startedAt,
-          lastCheckAt: poller?.status().lastPollFinishedAt ?? null,
-          watches: store.listAllSubscriptions().map((subscription) => ({
-            repository: subscription.repository,
-            watch: subscription.watch,
-            server: readyClient.guilds.cache.get(subscription.guild_id)?.name ?? subscription.guild_id,
-            error: subscription.last_error,
-            checkedAt: subscription.last_checked_at,
-          })),
-        }),
         onVote: async (vote) => {
           console.info(`Vote from ${vote.username ?? vote.id} on discordbotlist.com.`);
           if (!config.voteChannelId) return;

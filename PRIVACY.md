@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 16, 2026_
+_Last updated: December 19, 2026_
 
 This Privacy Policy explains what information the **GitHub Releases** Discord bot (“the bot”) collects, how it is used, and how you can have it deleted. The bot is operated by the owner of the [D3veloperHac/github-releases](https://github.com/D3veloperHac/github-releases) repository (“we”, “us”).
 
@@ -21,6 +21,7 @@ The bot stores only what it needs to post announcements. For each Discord server
 | IDs of announcement messages from the last 7 days | To edit an announcement when its release notes or files change |
 | Queued digest lines (titles and links of commits, tags, issues, pull requests) | To post the daily or weekly digest; deleted once posted |
 | For servers that use `/github connect`: the GitHub App installation ID, the GitHub account name, and the Discord user ID of who connected it | To check that server's repositories with its own GitHub access |
+| An activity log for the last 30 days: what was announced (repository, kind, and a version, `#number`, or count, never titles or text), when a watch stopped or started working, and when the bot joined the server | For the bot owner's dashboard, to spot problems; entries are deleted after 30 days |
 
 ## What we don't store
 
@@ -42,7 +43,8 @@ Stored data is used only to run the bot's features: checking the configured GitH
 ## How long we keep data
 
 - Data is kept while the bot is in your server.
-- When the bot is removed from a server, all data for that server is **deleted automatically**. This includes removals that happen while the bot is offline: they are cleaned up the next time it starts.
+- When the bot is removed from a server, all data for that server is **deleted automatically**. This includes removals that happen while the bot is offline: they are cleaned up the next time it starts. The only thing kept is one line in the activity log saying the bot left, with the server's name and ID, which is deleted after 30 days.
+- Activity log entries are deleted after 30 days.
 - Removing a repository with `/repo remove` deletes that repository's data for your server immediately.
 
 ## Your choices and deletion

@@ -162,6 +162,30 @@ function openDatabase(databasePath) {
       created_at INTEGER NOT NULL,
       FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      guild_id TEXT,
+      repository TEXT,
+      detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS events_at_idx ON events(at);
+    CREATE INDEX IF NOT EXISTS events_guild_idx ON events(guild_id, at);
+    CREATE TABLE IF NOT EXISTS broadcasts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at INTEGER NOT NULL,
+      finished_at INTEGER,
+      started_by TEXT,
+      target TEXT,
+      style TEXT,
+      title TEXT,
+      excerpt TEXT,
+      total INTEGER NOT NULL DEFAULT 0,
+      sent INTEGER NOT NULL DEFAULT 0,
+      failed INTEGER NOT NULL DEFAULT 0,
+      skipped INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS guild_github (
       guild_id TEXT PRIMARY KEY,
       installation_id INTEGER NOT NULL,
@@ -306,6 +330,7 @@ function createStore(db) {
         const removed = db.prepare("DELETE FROM subscriptions WHERE guild_id = ?").run(guildId).changes;
         db.prepare("DELETE FROM guild_settings WHERE guild_id = ?").run(guildId);
         db.prepare("DELETE FROM guild_github WHERE guild_id = ?").run(guildId);
+        db.prepare("DELETE FROM events WHERE guild_id = ?").run(guildId);
         return removed;
       })();
     },
@@ -318,6 +343,74 @@ function createStore(db) {
     },
     recordCheck(id, error = null, checkedAt = Date.now()) {
       db.prepare("UPDATE subscriptions SET last_checked_at = ?, last_error = ? WHERE id = ?").run(checkedAt, error, id);
+    },
+    /**
+     * Records something that happened, for the dashboard: an announcement
+     * (kind = the watch type), "joined", "left", "error", "recovered", ...
+     * `detail` is short: a version, an issue number, a count. Never titles.
+     */
+    addEvent(kind, { guildId = null, repository = null, detail = null } = {}, at = Date.now()) {
+      db.prepare("INSERT INTO events (at, kind, guild_id, repository, detail) VALUES (?, ?, ?, ?, ?)")
+        .run(at, kind, guildId, repository, detail === null || detail === undefined ? null : String(detail).slice(0, 200));
+    },
+    listEvents({ limit = 50, guildId = null, kinds = null, before = null } = {}) {
+      const where = [];
+      const values = [];
+      if (guildId) {
+        where.push("guild_id = ?");
+        values.push(guildId);
+      }
+      if (kinds?.length) {
+        where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
+        values.push(...kinds);
+      }
+      if (before) {
+        where.push("id < ?");
+        values.push(before);
+      }
+      return db.prepare(`SELECT * FROM events ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`)
+        .all(...values, Math.min(Math.max(1, limit), 500));
+    },
+    /** Events per local day and kind since `since` (ms). */
+    countEventsByDay(since) {
+      return db.prepare(`
+        SELECT date(at / 1000, 'unixepoch', 'localtime') AS day, kind, COUNT(*) AS count
+        FROM events WHERE at >= ? GROUP BY day, kind ORDER BY day
+      `).all(since);
+    },
+    countEvents({ since = 0, kinds = null } = {}) {
+      const filter = kinds?.length ? ` AND kind IN (${kinds.map(() => "?").join(", ")})` : "";
+      return db.prepare(`SELECT COUNT(*) AS count FROM events WHERE at >= ?${filter}`).get(since, ...(kinds ?? [])).count;
+    },
+    pruneEvents(before) {
+      return db.prepare("DELETE FROM events WHERE at < ?").run(before).changes;
+    },
+    addBroadcast(record) {
+      return db.prepare(`
+        INSERT INTO broadcasts (started_at, finished_at, started_by, target, style, title, excerpt, total, sent, failed, skipped)
+        VALUES (@startedAt, @finishedAt, @by, @target, @style, @title, @excerpt, @total, @sent, @failed, @skipped)
+      `).run({
+        startedAt: record.startedAt,
+        finishedAt: record.finishedAt ?? null,
+        by: record.by ?? null,
+        target: record.target ?? null,
+        style: record.style ?? null,
+        title: record.title || null,
+        excerpt: record.excerpt ?? null,
+        total: record.total ?? 0,
+        sent: record.sent ?? 0,
+        failed: record.failed ?? 0,
+        skipped: record.skipped ?? 0,
+      }).lastInsertRowid;
+    },
+    listBroadcasts(limit = 20) {
+      return db.prepare("SELECT * FROM broadcasts ORDER BY started_at DESC, id DESC LIMIT ?").all(limit);
+    },
+    getSubscriptionById(id) {
+      return rowToSubscription(db.prepare("SELECT * FROM subscriptions WHERE id = ?").get(id));
+    },
+    removeSubscriptionById(id) {
+      return db.prepare("DELETE FROM subscriptions WHERE id = ?").run(id).changes;
     },
     /** Where this server wants bot update messages: null (default), "dm", "channel" or "off". */
     getUpdatesSetting(guildId) {

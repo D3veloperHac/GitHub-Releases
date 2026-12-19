@@ -22,6 +22,8 @@ const FILES_WAIT_MS = 60 * 60 * 1000;
 const DIGEST_PERIODS = { daily: 24 * 60 * 60 * 1000, weekly: 7 * 24 * 60 * 60 * 1000 };
 const DIGEST_WATCHES = new Set(["commits", "tags", "issues", "pulls"]);
 const MAX_DIGEST_ITEMS = 500;
+// The dashboard's activity log keeps 30 days.
+const EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** 10, 50, 100, 250, 500, 1k, 2.5k, 5k, 10k, then every 10k. */
 function starMilestone(stars) {
@@ -292,6 +294,7 @@ function createPoller({
             await pollSubscription(subscription);
           }
           store.pruneAnnouncements?.(Date.now() - EDIT_WINDOW_MS);
+          store.pruneEvents?.(Date.now() - EVENT_RETENTION_MS);
         } catch (error) {
           logger.error(`Release polling failed: ${error.message}`);
         }
@@ -323,9 +326,11 @@ function createPoller({
     const previous = loggedErrors.get(key);
     if (error && error !== previous) {
       loggedErrors.set(key, error);
+      store.addEvent?.("error", { guildId, repository, detail: watch });
       (logger.warn ?? logger.error)(`Couldn't check a ${watch} watch in server ${serverName(guildId)}: ${hideRepository(error, repository)} (logged once until it changes; see /status)`);
     } else if (!error && previous) {
       loggedErrors.delete(key);
+      store.addEvent?.("recovered", { guildId, repository, detail: watch });
       logger.info(`A ${watch} watch in server ${serverName(guildId)} is working again.`);
     }
   }
@@ -402,7 +407,7 @@ function createPoller({
    * Posts one item: straight away, or into the digest when the watch has one.
    * `digestLines` are the item's lines in a digest.
    */
-  async function deliver({ subscription, channel, isDm }, message, { digestLines = [], itemKey = null, hash = null, threadName = null } = {}) {
+  async function deliver({ subscription, channel, isDm }, message, { digestLines = [], itemKey = null, hash = null, threadName = null, label = null } = {}) {
     if (digestPeriod(subscription)) {
       const queued = store.listDigestItems(subscription.id).length;
       for (const line of digestLines.slice(0, Math.max(0, MAX_DIGEST_ITEMS - queued))) {
@@ -411,6 +416,7 @@ function createPoller({
       return null;
     }
     const sent = await sendAnnouncement(channel, message, logger);
+    store.addEvent?.(subscription.watch ?? "releases", { guildId: subscription.guild_id, repository: subscription.repository, detail: label });
     if (subscription.threads && !isDm && threadName && typeof sent?.startThread === "function") {
       try {
         await sent.startThread({ name: threadName.slice(0, 100), autoArchiveDuration: 1440 });
@@ -446,6 +452,7 @@ function createPoller({
         style: styleOf(subscription),
       }), logger);
       store.clearDigestItems(subscription.id, items.at(-1).id);
+      store.addEvent?.("digest", { guildId: subscription.guild_id, repository: subscription.repository, detail: `${items.length} ${subscription.watch}` });
       logger.info(`Digest with ${items.length} items in server ${serverName(subscription.guild_id)}`);
     }
     store.updateSubscriptionById(subscription.id, { last_digest_at: now });
@@ -470,7 +477,7 @@ function createPoller({
         await deliver(context, createReleaseMessage(repository, release, {
           pingRoleId: subscription.ping_role_id,
           style: styleOf(subscription),
-        }), { itemKey: release.id, hash: releaseHash(release), threadName: `${release.tag_name || "Release"} discussion` });
+        }), { itemKey: release.id, hash: releaseHash(release), threadName: `${release.tag_name || "Release"} discussion`, label: release.tag_name || null });
         logger.info(`New release in server ${serverName(guildId)}`);
       }
       store.updateSubscriptionById(subscription.id, { last_release_id: release.id });
@@ -505,6 +512,7 @@ function createPoller({
           style: styleOf(subscription),
         });
         await message.edit({ components: updated.components, allowedMentions: { parse: [] } });
+        store.addEvent?.("edited", { guildId: subscription.guild_id, repository: subscription.repository, detail: release.tag_name || null });
         logger.info(`Updated an edited release in server ${serverName(subscription.guild_id)}`);
       } catch (error) {
         logger.warn?.(`Couldn't update an edited release in server ${serverName(subscription.guild_id)}: ${error.message}`);
@@ -539,6 +547,7 @@ function createPoller({
         }), {
           digestLines: [`[\`${tag.name}\`](https://github.com/${repository}/tree/${encodeURIComponent(tag.name)})`],
           threadName: `${tag.name} discussion`,
+          label: tag.name,
         });
         logger.info(`New tag in server ${serverName(guildId)}`);
       }
@@ -588,7 +597,7 @@ function createPoller({
           pingRoleId: subscription.ping_role_id,
           changes: await getDeploymentChanges(github, repository, deployment, deployments, logger),
           style: styleOf(subscription),
-        }), { threadName: `Deployment to ${deployment.environment || "environment"}` });
+        }), { threadName: `Deployment to ${deployment.environment || "environment"}`, label: deployment.environment || null });
         logger.info(`New deployment in server ${serverName(guildId)}`);
       }
     }
@@ -621,6 +630,7 @@ function createPoller({
       }), {
         digestLines: [...fresh].reverse().map(commitLine),
         threadName: `${fresh.length} new commit${fresh.length === 1 ? "" : "s"}`,
+        label: `${fresh.length} commit${fresh.length === 1 ? "" : "s"}`,
       });
       logger.info(`${fresh.length === 1 ? "New commit" : `${fresh.length} new commits`} in server ${serverName(guildId)}`);
     }
@@ -648,6 +658,7 @@ function createPoller({
         }), {
           digestLines: [`[#${issue.number}](${issue.html_url}) ${String(issue.title ?? "").slice(0, 100)}`],
           threadName: `#${issue.number} ${issue.title ?? ""}`,
+          label: `#${issue.number}`,
         });
         logger.info(`New issue in server ${serverName(guildId)}`);
       }
@@ -678,6 +689,7 @@ function createPoller({
         }), {
           digestLines: [`[#${pull.number}](${pull.html_url}) ${String(pull.title ?? "").slice(0, 100)}`],
           threadName: `#${pull.number} ${pull.title ?? ""}`,
+          label: `#${pull.number}`,
         });
         logger.info(`Merged pull request in server ${serverName(guildId)}`);
       }
@@ -699,7 +711,7 @@ function createPoller({
       return;
     }
     if (reached > last) {
-      await deliver(context, createStarMessage(subscription.repository, reached, stars));
+      await deliver(context, createStarMessage(subscription.repository, reached, stars), { label: `${reached} stars` });
       logger.info(`Star milestone in server ${serverName(subscription.guild_id)}`);
       store.updateSubscriptionById(subscription.id, { checkpoint: String(reached) });
     }

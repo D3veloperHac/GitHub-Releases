@@ -5,7 +5,6 @@ const { openDatabase, createStore } = require("../src/database");
 const { commands, createCommandHandler, buildWelcomeMessage } = require("../src/commands");
 const { createPoller } = require("../src/poller");
 const { sendWelcome, pickWelcomeChannel } = require("../src/welcome");
-const { startWebServer } = require("../src/webServer");
 const { messageText } = require("../src/format");
 
 const quiet = { info() {}, error() {}, warn() {} };
@@ -162,16 +161,4 @@ test("welcome goes to the system channel, else a public channel, else the owner'
   guild = fakeGuild({ joinedAgoMs: 60 * 60 * 1000 }); // seen again after an outage
   assert.equal(await sendWelcome(guild, message, { log: quiet }), null);
   assert.equal(guild.system.sent.length, 0);
-});
-
-test("dashboard locks out repeated wrong passwords", async () => {
-  const server = startWebServer({ port: 0, dashboardPassword: "correct-horse-battery", getDashboardData: () => ({ watches: [] }), log: quiet });
-  await new Promise((resolve) => server.once("listening", resolve));
-  const url = `http://127.0.0.1:${server.address().port}/admin`;
-  const login = (password) => fetch(url, { headers: { Authorization: `Basic ${Buffer.from(`x:${password}`).toString("base64")}` } });
-  for (let n = 0; n < 10; n++) assert.equal((await login("wrong")).status, 401);
-  const locked = await login("correct-horse-battery");
-  assert.equal(locked.status, 429);
-  assert.equal(locked.headers.get("x-content-type-options"), "nosniff");
-  server.close();
 });

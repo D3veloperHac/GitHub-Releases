@@ -29,7 +29,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (a public page about the bot at `/`, on by default when the host gives a port; set to `false` to turn off), `DASHBOARD_PASSWORD` (a private dashboard at `/admin`), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (a public page about the bot at `/`, on by default when the host gives a port; set to `false` to turn off), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh
@@ -80,16 +80,30 @@ Configuration commands require the Discord **Manage Server** permission. Reposit
 Set `BOT_OWNER_IDS` to your Discord user ID (the application's owner is always allowed) and `OWNER_GUILD_ID` to your own server's ID. Then:
 
 - **In Discord:** `/broadcast send_to:… style:…` in your server opens a form for the title, message (several lines, Markdown), colour and image. You get a preview and buttons to send a test to yourself, send it, or cancel. Nobody else can see the command.
-- **On the dashboard:** open `/admin/broadcast` (or "Send an update" on `/admin`), fill in the form, send a test, then tick "I'm sure" and send.
+- **On the dashboard:** open **Updates**, write the message (the preview shows roughly how it looks in Discord), send a test, then tick "I'm sure" and send.
 
 Each server gets one copy; a person who owns several servers gets one DM. When a server has no announcement channel, its owner gets a DM instead. Messages are sent about one per second, never ping anyone, and end with a note on how to turn them off. Use this rarely: mass DMs that people didn't ask for can get a bot flagged by Discord.
+
+## Dashboard
+
+Set `DASHBOARD_PASSWORD` (at least 16 random characters) and open `/admin` on the bot's web address, for example `https://your-bot.apps.bot-hosting.cloud/admin`. Sign in with the password; the session lasts 7 days on that browser, and 10 wrong passwords lock that address out for 15 minutes.
+
+- **Overview:** servers, repositories, failing watches, announcements, GitHub API requests left and the last check, a chart of the last 14 days, recent activity, and what needs attention.
+- **Servers:** every server with its watches, channel, update setting and GitHub connection. Open one to see its watches and activity, disconnect its GitHub, or make the bot leave it.
+- **Watches:** every watch, with search and filters by type or failing. Remove a watch from here.
+- **Activity:** announcements, errors, joins and leaves, and sent updates from the last 30 days.
+- **Updates:** send a bot update to every server (see above) and see the ones already sent.
+- **Logs:** the bot's console, live, with search and level filters.
+- **System:** health, versions, memory, and which settings are on.
+
+"Check now" checks every watch right away. Forms only work from the dashboard itself, so another site can't make your browser use it.
 
 ## Per-server GitHub connections (optional)
 
 Servers can connect their own GitHub so they can watch their private repositories. The bot then uses that server's GitHub App installation for all of its watches, which can only see the repositories its owner chose.
 
 1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps → New GitHub App):
-   - **Callback URL**: `PUBLIC_URL/github/setup` (for example `http://your-server-ip:port/github/setup`), and turn on **Request user authorization (OAuth) during installation**.
+   - **Callback URL**: `PUBLIC_URL/github/setup` (for example `https://your-bot.apps.bot-hosting.cloud/github/setup`), and turn on **Request user authorization (OAuth) during installation**.
    - Turn off **Webhook**.
    - **Repository permissions** (read-only): Contents, Metadata, Issues, Pull requests, Deployments.
    - **Where can this GitHub App be installed?** Any account.
