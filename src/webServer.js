@@ -9,6 +9,7 @@ const BASE_HEADERS = {
   "Referrer-Policy": "no-referrer",
 };
 const MAX_BODY_BYTES = 10_000;
+const MAX_FORM_BYTES = 40_000;
 
 function sameSecret(given, expected) {
   const a = crypto.createHash("sha256").update(String(given ?? "")).digest();
@@ -80,7 +81,7 @@ function renderDashboard(data, now = Date.now()) {
 <body>
 <main>
   <h1>${escapeHtml(data.botName)}</h1>
-  <p class="sub">Up for ${escapeHtml(duration(data.uptimeMs))} · last check ${escapeHtml(ago(data.lastCheckAt, now))} · updates every minute</p>
+  <p class="sub">Up for ${escapeHtml(duration(data.uptimeMs))} · last check ${escapeHtml(ago(data.lastCheckAt, now))} · updates every minute${data.canBroadcast ? ' · <a href="/admin/broadcast">Send an update</a>' : ""}</p>
   <div class="stats">
     ${stat("Servers", data.servers)}
     ${stat("Repositories", new Set(watches.map((watch) => watch.repository)).size)}
@@ -185,9 +186,112 @@ function renderMessagePage(title, message) {
 </head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
 }
 
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, githubSetupPath = null, onGitHubSetup = null, log = console }) {
+function sameHost(origin, host) {
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a request body up to `limit` bytes. */
+function readBody(request, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("The message is too long."), { status: 413 }));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+    request.on("error", reject);
+  });
+}
+
+/** The dashboard's "Send an update" page. */
+function renderBroadcastPage({ servers = 0, preview = {}, status = null, owners = 0, csrfToken, values = {}, notice = null }, now = Date.now()) {
+  const v = (name, fallback = "") => escapeHtml(values[name] ?? fallback);
+  const selected = (name, value, fallback) => ((values[name] || fallback) === value ? " selected" : "");
+  let statusHtml = '<p class="muted">Nothing has been sent since the bot started.</p>';
+  if (status) {
+    const progress = status.sent + status.failed + status.skipped;
+    statusHtml = `<p>${status.running ? `<b>Sending…</b> ${progress} of ${status.total} servers done. <a href="/admin/broadcast">Refresh</a>` : `<b>Last update</b> (${escapeHtml(ago(status.finishedAt, now))}): ${status.sent} delivered, ${status.failed} failed, ${status.skipped} skipped.`}</p>`
+      + (status.errors?.length ? `<details><summary>Failures</summary><ul>${status.errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul></details>` : "");
+  }
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send an update</title>
+<style>
+  :root { color-scheme: dark; --bg: #111318; --card: #1a1d24; --line: #2a2e38; --text: #e6e8ee; --muted: #8b91a0; --ok: #3fb950; --bad: #f85149; --accent: #5865f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } a { color: var(--text); }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 16px 0; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input[type=text], textarea, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+  textarea { min-height: 180px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 14px; margin-top: 16px; }
+  .buttons { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  button { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .notice { padding: 10px 14px; border-radius: 8px; margin: 16px 0; border: 1px solid; }
+  .notice.ok { border-color: var(--ok); color: var(--ok); } .notice.bad { border-color: var(--bad); color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/admin">← Dashboard</a></p>
+  <h1>Send an update</h1>
+  <p class="muted">Goes to all ${escapeHtml(servers)} servers: ${escapeHtml(preview.dm?.ownerDms ?? 0)} owners by DM, or ${escapeHtml(preview.channel?.channels ?? 0)} announcement channels (owners' DMs where a server has none). Servers can change this or opt out with /channel updates${preview.dm?.off ? ` (${escapeHtml(preview.dm.off)} have opted out)` : ""}.</p>
+  ${notice ? `<div class="notice ${notice.ok ? "ok" : "bad"}">${escapeHtml(notice.text)}</div>` : ""}
+  <form class="card" method="post" action="/admin/broadcast">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrfToken)}">
+    <div class="row">
+      <div><label for="send_to">Send to</label><select id="send_to" name="send_to">
+        <option value="dm"${selected("send_to", "dm", "dm")}>Server owners' DMs</option>
+        <option value="channel"${selected("send_to", "channel", "dm")}>Announcement channels</option>
+      </select></div>
+      <div><label for="style">Style</label><select id="style" name="style">
+        <option value="text"${selected("style", "text", "text")}>Normal message</option>
+        <option value="embed"${selected("style", "embed", "text")}>Embed</option>
+      </select></div>
+    </div>
+    <label for="title">Title / heading (optional)</label>
+    <input type="text" id="title" name="title" maxlength="200" value="${v("title")}">
+    <label for="message">Message (Markdown works; mentions never ping anyone)</label>
+    <textarea id="message" name="message" maxlength="4000" required>${v("message")}</textarea>
+    <div class="row">
+      <div><label for="color">Embed colour (optional)</label><input type="text" id="color" name="color" maxlength="7" placeholder="#5865F2" value="${v("color")}"></div>
+      <div><label for="image">Image link (optional)</label><input type="text" id="image" name="image" maxlength="1000" placeholder="https://…" value="${v("image")}"></div>
+    </div>
+    <label class="check"><input type="checkbox" name="confirm" value="yes"> I'm sure: send it to every server</label>
+    <div class="buttons">
+      <button type="submit" name="action" value="test">Send test to ${owners === 1 ? "me" : `the ${escapeHtml(owners)} owners`}</button>
+      <button type="submit" name="action" value="send" class="primary">Send to all servers</button>
+    </div>
+  </form>
+  <div class="card">${statusHtml}</div>
+</main>
+</body>
+</html>`;
+}
+
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardPassword = null, getDashboardData = null, getPublicData = null, broadcast = null, githubSetupPath = null, onGitHubSetup = null, log = console }) {
   // Wrong dashboard passwords per address, to slow down guessing.
   const failedLogins = new Map();
+  // Proves a dashboard form came from the dashboard (see the POST check).
+  const csrfToken = crypto.randomBytes(24).toString("hex");
   const server = http.createServer((request, response) => {
     log.trace?.(`Web ${request.method} ${request.url?.split("?")[0]} from ${request.socket.remoteAddress ?? "unknown"}`);
     for (const [name, value] of Object.entries(BASE_HEADERS)) {
@@ -240,8 +344,8 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
         });
       return;
     }
-    if (path === "/admin" && dashboardPassword && getDashboardData) {
-      if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
+    // True when the request has the dashboard password; otherwise answers it.
+    const authorized = () => {
       const [scheme, encoded] = String(request.headers.authorization ?? "").split(" ");
       const password = scheme === "Basic" && encoded ? Buffer.from(encoded, "base64").toString("utf8").split(":").slice(1).join(":") : "";
       const address = request.socket.remoteAddress ?? "unknown";
@@ -249,7 +353,8 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
       const failures = (failedLogins.get(address) ?? []).filter((time) => now - time < LOGIN_WINDOW_MS);
       if (failures.length >= MAX_FAILED_LOGINS) {
         failedLogins.set(address, failures);
-        return finish(429, "Too many wrong passwords. Try again in 15 minutes.", { "Retry-After": String(LOGIN_WINDOW_MS / 1000) });
+        finish(429, "Too many wrong passwords. Try again in 15 minutes.", { "Retry-After": String(LOGIN_WINDOW_MS / 1000) });
+        return false;
       }
       if (!sameSecret(password, dashboardPassword)) {
         if (password) {
@@ -257,8 +362,58 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
           failedLogins.set(address, failures);
           if (failedLogins.size > 10_000) failedLogins.clear();
         }
-        return finish(401, "Enter the dashboard password (any username).", { "WWW-Authenticate": 'Basic realm="Dashboard", charset="UTF-8"' });
+        finish(401, "Enter the dashboard password (any username).", { "WWW-Authenticate": 'Basic realm="Dashboard", charset="UTF-8"' });
+        return false;
       }
+      return true;
+    };
+
+    if (path === "/admin/broadcast" && dashboardPassword && broadcast) {
+      if (!["GET", "HEAD", "POST"].includes(request.method)) return finish(405, "Use GET or POST");
+      if (!authorized()) return;
+      const page = (status, html) => {
+        response.writeHead(status, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Frame-Options": "DENY",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        });
+        response.end(request.method === "HEAD" ? undefined : html);
+      };
+      if (request.method !== "POST") {
+        return page(200, renderBroadcastPage({ ...broadcast.info(), csrfToken }));
+      }
+      // The browser sends the password automatically, so make sure the form
+      // came from this page and not from another website.
+      const site = request.headers["sec-fetch-site"];
+      const origin = request.headers.origin;
+      if ((site && site !== "same-origin") || (origin && !sameHost(origin, request.headers.host))) {
+        return finish(403, "This form can only be sent from the dashboard.");
+      }
+      if (!String(request.headers["content-type"] ?? "").startsWith("application/x-www-form-urlencoded")) {
+        return finish(415, "Send the form from the dashboard.");
+      }
+      return readBody(request, MAX_FORM_BYTES)
+        .then(async (body) => {
+          const form = new URLSearchParams(body.toString("utf8"));
+          const values = Object.fromEntries(["send_to", "style", "title", "message", "color", "image"].map((name) => [name, form.get(name) ?? ""]));
+          if (!sameSecret(form.get("csrf"), csrfToken)) {
+            return page(403, renderBroadcastPage({ ...broadcast.info(), csrfToken, values, notice: { ok: false, text: "The form expired. Reload the page and try again." } }));
+          }
+          let notice;
+          try {
+            notice = { ok: true, text: await broadcast.submit(values, { action: form.get("action"), confirmed: form.get("confirm") === "yes" }) };
+          } catch (error) {
+            notice = { ok: false, text: error.message };
+          }
+          return page(notice.ok ? 200 : 400, renderBroadcastPage({ ...broadcast.info(), csrfToken, values, notice }));
+        })
+        .catch((error) => finish(error.status ?? 400, error.message));
+    }
+
+    if (path === "/admin" && dashboardPassword && getDashboardData) {
+      if (request.method !== "GET" && request.method !== "HEAD") return finish(405, "Use GET");
+      if (!authorized()) return;
       Promise.resolve(getDashboardData())
         .then((data) => {
           response.writeHead(200, {
@@ -325,4 +480,4 @@ function handleVote(request, response, finish, { voteSecret, onVote, log }) {
   });
 }
 
-module.exports = { startWebServer, renderDashboard, renderPublicPage, VOTE_PATH };
+module.exports = { startWebServer, renderDashboard, renderPublicPage, renderBroadcastPage, VOTE_PATH };

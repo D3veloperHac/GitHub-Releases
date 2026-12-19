@@ -12,7 +12,8 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, createCommandHandler, inviteUrl } = require("./commands");
+const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, ownerCommands, createCommandHandler, inviteUrl } = require("./commands");
+const { createBroadcaster, normalizeBroadcast } = require("./broadcast");
 const { sendWelcome } = require("./welcome");
 const { serverLabel } = require("./serverLabel");
 
@@ -44,6 +45,10 @@ async function main() {
     return connection ? githubApp.clientFor(connection.installation_id) : null;
   };
   const canUsePrivateRepositories = (guildId) => privateServers.has(guildId) || Boolean(githubFor(guildId));
+  // The bot's owners: BOT_OWNER_IDS, plus the application's owner (filled in once logged in).
+  const botOwners = new Set(config.botOwnerIds);
+  const isBotOwner = (userId) => botOwners.has(userId);
+  const broadcaster = createBroadcaster({ client, store });
   const handleCommand = createCommandHandler({
     store,
     github,
@@ -56,6 +61,8 @@ async function main() {
     canUsePrivateRepositories,
     githubFor,
     githubApp,
+    isBotOwner,
+    broadcaster,
   });
   let pollTimer = null;
   let webServer = null;
@@ -158,6 +165,22 @@ async function main() {
       console.warn("DASHBOARD_PASSWORD is short. Use at least 16 random characters.");
     }
 
+    try {
+      const application = await readyClient.application.fetch();
+      const owner = application.owner;
+      // A team-owned app has members; a personal app has one owner.
+      for (const id of owner?.members ? [...owner.members.keys()] : [owner?.id]) {
+        if (id) botOwners.add(id);
+      }
+    } catch (error) {
+      console.warn(`Couldn't look up the application's owner: ${error.message}`);
+    }
+    if (botOwners.size === 0) {
+      console.warn("No bot owner is known, so /broadcast is unavailable. Set BOT_OWNER_IDS to your Discord user ID.");
+    } else if (!config.ownerGuildId) {
+      console.info("Set OWNER_GUILD_ID to your server's ID to get /broadcast there. Updates can also be sent from the dashboard.");
+    }
+
     // Clean up servers the bot was removed from while it was offline.
     const currentGuildIds = new Set(readyClient.guilds.cache.keys());
     for (const guildId of store.listGuildIds()) {
@@ -174,6 +197,8 @@ async function main() {
         guildIds: [...readyClient.guilds.cache.keys()],
         guildNames: new Map(readyClient.guilds.cache.map((guild) => [guild.id, guild.name])),
         commands,
+        ownerGuildId: config.ownerGuildId,
+        ownerCommands,
       });
     } catch (error) {
       console.error(`Couldn't register slash commands: ${error.message}`);
@@ -212,6 +237,38 @@ async function main() {
           return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and go back to Discord.` };
         };
       webServer = startWebServer({
+        broadcast: {
+          info: () => ({
+            servers: readyClient.guilds.cache.size,
+            preview: { dm: broadcaster.preview("dm"), channel: broadcaster.preview("channel") },
+            status: broadcaster.status(),
+            owners: botOwners.size,
+          }),
+          submit: async (values, { action, confirmed }) => {
+            const update = normalizeBroadcast({
+              style: values.style,
+              title: values.title,
+              message: values.message,
+              color: values.color,
+              imageUrl: values.image,
+            });
+            if (action === "test") {
+              if (botOwners.size === 0) {
+                throw new Error("No bot owner is known. Set BOT_OWNER_IDS to your Discord user ID.");
+              }
+              const sent = await broadcaster.sendTest(update, [...botOwners]);
+              return `Sent a test to ${sent === 1 ? "your" : `${sent} owners'`} DMs. Check Discord, then send it for real.`;
+            }
+            if (action === "send") {
+              if (!confirmed) {
+                throw new Error("Tick \"I'm sure\" to send it to every server.");
+              }
+              const { total } = broadcaster.start(update, { target: values.send_to === "channel" ? "channel" : "dm", by: "the dashboard" });
+              return `Sending to ${total} servers (about ${Math.max(1, Math.ceil(total * 1.2 / 60))} min). Refresh this page to see progress.`;
+            }
+            throw new Error("Choose \"Send test\" or \"Send to all servers\".");
+          },
+        },
         githubSetupPath: githubApp?.callbackPath ?? null,
         onGitHubSetup: githubApp ? async (query) => {
           const target = githubApp.verifyState(query.get("state"));
@@ -246,6 +303,7 @@ async function main() {
         }) : null,
         getDashboardData: () => ({
           botName: readyClient.user.username,
+          canBroadcast: true,
           servers: readyClient.guilds.cache.size,
           uptimeMs: Date.now() - startedAt,
           lastCheckAt: poller?.status().lastPollFinishedAt ?? null,

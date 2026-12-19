@@ -32,11 +32,11 @@ function optionalDiscordInvite(name) {
   return value;
 }
 
-function discordIdList(name) {
+function discordIdList(name, what = "server IDs") {
   const ids = (process.env[name] ?? "").split(",").map((id) => id.trim()).filter(Boolean);
   for (const id of ids) {
     if (!/^\d{15,22}$/.test(id)) {
-      throw new Error(`${name} must be a comma-separated list of server IDs.`);
+      throw new Error(`${name} must be a comma-separated list of ${what}.`);
     }
   }
   return ids;
@@ -87,6 +87,11 @@ module.exports = {
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,
   // Servers allowed to watch private repositories the GitHub token can see.
   privateRepositoryServers: discordIdList("PRIVATE_REPO_SERVERS"),
+  // Discord user IDs allowed to send bot updates (/broadcast and the dashboard).
+  // The application's owner in the Developer Portal is always allowed too.
+  botOwnerIds: discordIdList("BOT_OWNER_IDS", "user IDs"),
+  // The server where owner-only commands such as /broadcast appear.
+  ownerGuildId: discordIdList("OWNER_GUILD_ID")[0] ?? null,
   // Show "Watching N repos" as the bot's status. Off unless set to true.
   showStatus: process.env.SHOW_STATUS?.trim().toLowerCase() === "true",
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,

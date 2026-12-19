@@ -131,6 +131,10 @@ function openDatabase(databasePath) {
       channel_id TEXT
     );
   `);
+  if (!db.prepare("PRAGMA table_info(guild_settings)").all().some((column) => column.name === "updates")) {
+    // Where bot update messages go: null (the sender's choice), dm, channel or off.
+    db.exec("ALTER TABLE guild_settings ADD COLUMN updates TEXT");
+  }
   upgradeSubscriptions(db);
   db.exec(SUBSCRIPTIONS_TABLE);
   const existing = new Set(db.prepare("PRAGMA table_info(subscriptions)").all().map((column) => column.name));
@@ -314,6 +318,16 @@ function createStore(db) {
     },
     recordCheck(id, error = null, checkedAt = Date.now()) {
       db.prepare("UPDATE subscriptions SET last_checked_at = ?, last_error = ? WHERE id = ?").run(checkedAt, error, id);
+    },
+    /** Where this server wants bot update messages: null (default), "dm", "channel" or "off". */
+    getUpdatesSetting(guildId) {
+      return db.prepare("SELECT updates FROM guild_settings WHERE guild_id = ?").get(guildId)?.updates ?? null;
+    },
+    setUpdatesSetting(guildId, value) {
+      db.prepare(`
+        INSERT INTO guild_settings (guild_id, channel_id, updates) VALUES (?, NULL, ?)
+        ON CONFLICT(guild_id) DO UPDATE SET updates = excluded.updates
+      `).run(guildId, value);
     },
     /** The message an item (for example a release) was announced in, to edit it later. */
     getAnnouncement(subscriptionId, itemKey) {

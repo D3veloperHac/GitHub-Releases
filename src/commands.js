@@ -20,6 +20,7 @@ const {
 } = require("./format");
 const { createBaseline, getDeploymentChanges, sendAnnouncement, starMilestone } = require("./poller");
 const { WATCH_TYPES } = require("./database");
+const { buildBroadcastMessage, normalizeBroadcast } = require("./broadcast");
 
 const WATCH_CHOICES = [
   { name: "Releases", value: "releases" },
@@ -244,6 +245,23 @@ const commands = [
     )
     .addSubcommand((subcommand) =>
       subcommand.setName("show").setDescription("Show the announcement channel"),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName("updates")
+        .setDescription("Choose where occasional news about the bot itself is sent, or turn it off")
+        .addStringOption((option) =>
+          option
+            .setName("send_to")
+            .setDescription("Where bot updates go")
+            .setRequired(true)
+            .addChoices(
+              { name: "Let the bot decide (default)", value: "default" },
+              { name: "The server owner's DMs", value: "dm" },
+              { name: "The announcement channel", value: "channel" },
+              { name: "Off", value: "off" },
+            ),
+        ),
     ),
   addRepositoryOption(
     new SlashCommandBuilder()
@@ -313,6 +331,35 @@ const commands = [
     .setDescription("Show what the bot does and its commands"),
 ];
 
+// Commands only for the bot's owner. They're registered in the owner's own
+// server (OWNER_GUILD_ID) only, so nobody else sees them.
+const ownerCommands = [
+  new SlashCommandBuilder()
+    .setName("broadcast")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setContexts(InteractionContextType.Guild)
+    .setDescription("Bot owner: send an update to every server")
+    .addStringOption((option) =>
+      option
+        .setName("send_to")
+        .setDescription("Where it goes (servers can change this with /channel updates)")
+        .setRequired(true)
+        .addChoices(
+          { name: "Server owners' DMs", value: "dm" },
+          { name: "Announcement channels (owner's DMs if none)", value: "channel" },
+        ),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("style")
+        .setDescription("A normal message or an embed (default: normal message)")
+        .addChoices(
+          { name: "Normal message", value: "text" },
+          { name: "Embed", value: "embed" },
+        ),
+    ),
+];
+
 const BOT_SUMMARY = "Announces new GitHub releases, deployments (like website updates), tags, commits, issues and merged pull requests in your Discord server, with download buttons and optional role pings.";
 
 // Permissions requested by the "Add to your server" button:
@@ -332,6 +379,7 @@ const COMMAND_HELP = [
   ["help", "Show what the bot does and its commands"],
   ["channel set", "Choose the announcement channel"],
   ["channel show", "Show the announcement channel"],
+  ["channel updates", "Choose where news about the bot itself goes, or turn it off"],
   ["repo add", "Watch releases, deployments, tags, commits, issues, merged PRs or stars (pick several)"],
   ["repo settings", "Channel, ping, filters, threads, DMs, daily/weekly digest, colour and title"],
   ["repo list", "List watched repositories"],
@@ -585,6 +633,8 @@ function createCommandHandler({
   // The server's own GitHub connection (GitHub App), or the bot's client.
   githubFor = () => null,
   githubApp = null,
+  isBotOwner = () => false,
+  broadcaster = null,
 }) {
   const clientFor = (guildId) => githubFor(guildId) ?? github;
   const latestCooldowns = new Map();
@@ -1043,6 +1093,20 @@ function createCommandHandler({
   async function handleChannel(interaction) {
     const guildId = interaction.guildId;
     const subcommand = interaction.options.getSubcommand();
+    if (subcommand === "updates") {
+      const choice = interaction.options.getString("send_to", true);
+      store.setUpdatesSetting(guildId, choice === "default" ? null : choice);
+      const messages = {
+        default: "Bot updates will go wherever the bot's owner sends them (the server owner's DMs or the announcement channel).",
+        dm: "Bot updates will be sent to the server owner's DMs.",
+        channel: store.getChannel(guildId)
+          ? `Bot updates will be posted in <#${store.getChannel(guildId)}>.`
+          : "Bot updates will be posted in the announcement channel once you set one with `/channel set`. Until then they go to the server owner's DMs.",
+        off: "Bot updates are turned off for this server.",
+      };
+      await interaction.reply({ content: `${messages[choice]}\n-# These are rare messages about the bot itself, such as new features. Repository announcements aren't affected.`, flags: MessageFlags.Ephemeral });
+      return;
+    }
     if (subcommand === "set") {
       const channel = interaction.options.getChannel("channel", true);
       const problem = checkChannelPermissions(channel, interaction);
@@ -1306,6 +1370,111 @@ function createCommandHandler({
     }
   }
 
+  /** /broadcast: the bot's owner writes an update, previews it, and sends it. */
+  async function handleBroadcast(interaction) {
+    if (!isBotOwner(interaction.user.id) || !broadcaster) {
+      await interaction.reply({ content: "Only the bot's owner can use this command.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const target = interaction.options.getString("send_to", true);
+    const style = interaction.options.getString("style") ?? "text";
+    const modalId = `broadcast:${interaction.id}`;
+    const input = (id, label, { paragraph = false, required = false, max = 100, placeholder = "" } = {}) => ({
+      type: 1,
+      components: [{ type: 4, custom_id: id, label, style: paragraph ? 2 : 1, required, max_length: max, placeholder }],
+    });
+    await interaction.showModal({
+      custom_id: modalId,
+      title: style === "embed" ? "Send an update (embed)" : "Send an update",
+      components: [
+        input("title", style === "embed" ? "Title (optional)" : "Heading (optional)", { max: 200, placeholder: "New: issues and pull requests" }),
+        input("message", "Message", { paragraph: true, required: true, max: 4000, placeholder: "Markdown works. Mentions never ping anyone." }),
+        input("color", "Colour (embed only, optional)", { max: 7, placeholder: "#5865F2" }),
+        input("image", "Image link (optional)", { max: 1000, placeholder: "https://…" }),
+      ],
+    });
+    let submission;
+    try {
+      submission = await interaction.awaitModalSubmit({
+        filter: (item) => item.customId === modalId && item.user.id === interaction.user.id,
+        time: 15 * 60_000,
+      });
+    } catch {
+      return; // Closed without sending.
+    }
+
+    let broadcast;
+    try {
+      broadcast = normalizeBroadcast({
+        style,
+        title: submission.fields.getTextInputValue("title"),
+        message: submission.fields.getTextInputValue("message"),
+        color: submission.fields.getTextInputValue("color"),
+        imageUrl: submission.fields.getTextInputValue("image"),
+      });
+    } catch (error) {
+      await submission.reply({ content: `${error.message} Nothing was sent.`, flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    const counts = broadcaster.preview(target);
+    const summary = [
+      `**Ready to send to ${counts.servers} server${counts.servers === 1 ? "" : "s"}.**`,
+      `• ${counts.ownerDms} server owner${counts.ownerDms === 1 ? "" : "s"} by DM (one message per person)`,
+      `• ${counts.channels} announcement channel${counts.channels === 1 ? "" : "s"}`,
+      counts.off ? `• ${counts.off} server${counts.off === 1 ? " has" : "s have"} updates turned off` : null,
+      "",
+      "The preview is below. Send yourself a test first if you like.",
+    ].filter((line) => line !== null).join("\n");
+    const buttons = (disabled = false) => [{
+      type: 1,
+      components: [
+        { type: 2, style: 2, label: "Send test to me", custom_id: `${modalId}:test`, disabled },
+        { type: 2, style: 1, label: `Send to ${counts.servers} server${counts.servers === 1 ? "" : "s"}`, custom_id: `${modalId}:send`, disabled },
+        { type: 2, style: 2, label: "Cancel", custom_id: `${modalId}:cancel`, disabled },
+      ],
+    }];
+    const response = await submission.reply({ content: summary, components: buttons(), flags: MessageFlags.Ephemeral, withResponse: true });
+    const message = response?.resource?.message ?? response;
+    await submission.followUp({ ...buildBroadcastMessage(broadcast), flags: MessageFlags.Ephemeral });
+
+    const collector = message.createMessageComponentCollector({
+      filter: (component) => component.customId.startsWith(`${modalId}:`) && component.user.id === interaction.user.id,
+      time: 14 * 60_000,
+    });
+    collector.on("collect", async (component) => {
+      const action = component.customId.split(":").at(-1);
+      try {
+        if (action === "test") {
+          await broadcaster.sendTest(broadcast, [component.user.id]);
+          await component.reply({ content: "Sent a test to your DMs.", flags: MessageFlags.Ephemeral });
+        } else if (action === "cancel") {
+          collector.stop("cancelled");
+          await component.update({ content: "Cancelled. Nothing was sent.", components: [] });
+        } else if (action === "send") {
+          const { total, done } = broadcaster.start(broadcast, { target, by: `/broadcast (${component.user.username})` });
+          collector.stop("sent");
+          await component.update({ content: `Sending to ${total} server${total === 1 ? "" : "s"}… This message updates when it's done.`, components: [] });
+          await done;
+          const result = broadcaster.status();
+          await submission.editReply({
+            content: `Update sent: **${result.sent}** delivered, **${result.failed}** failed, **${result.skipped}** skipped (turned off or the same owner).`
+              + (result.errors.length ? `\n-# Failures: ${result.errors.slice(0, 5).join("; ").slice(0, 1500)}` : ""),
+            components: [],
+          }).catch(() => {});
+        }
+      } catch (error) {
+        const reply = { content: `Couldn't do that: ${error.message}`, flags: MessageFlags.Ephemeral };
+        await (component.replied || component.deferred ? component.followUp(reply) : component.reply(reply)).catch(() => {});
+      }
+    });
+    collector.on("end", (_, reason) => {
+      if (reason === "time") {
+        void submission.editReply({ content: "Timed out. Nothing was sent.", components: [] }).catch(() => {});
+      }
+    });
+  }
+
   async function handleStatus(interaction) {
     const status = getPollerStatus() ?? {};
     const subscriptions = store.listSubscriptions(interaction.guildId);
@@ -1335,6 +1504,10 @@ function createCommandHandler({
     }
     if (interaction.commandName === "help") {
       await interaction.reply(buildHelpMessage(getCommandIds(), { clientId, supportServerUrl }));
+      return;
+    }
+    if (interaction.commandName === "broadcast") {
+      await handleBroadcast(interaction);
       return;
     }
     if (interaction.commandName === "latest") {
@@ -1373,6 +1546,7 @@ module.exports = {
   inviteUrl,
   commandMention,
   commands,
+  ownerCommands,
   createCommandHandler,
   formatRepositoryPages,
   normalizeRepository,

@@ -83,3 +83,33 @@ test("public page shows only public information, with links", async () => {
   assert.equal((await fetch(url + "/admin")).status, 401); // dashboard still private
   server.close();
 });
+
+test("the update page needs the password, its form token, and the same site", async () => {
+  const submitted = [];
+  const broadcast = {
+    info: () => ({ servers: 2, preview: { dm: { ownerDms: 2 }, channel: { channels: 1 } }, status: null, owners: 1 }),
+    submit: async (values, options) => { submitted.push({ values, options }); return "Sent a test."; },
+  };
+  const { server, url } = await start({ dashboardPassword: "pw", getDashboardData: () => ({ watches: [] }), broadcast });
+  const auth = { Authorization: `Basic ${Buffer.from("any:pw").toString("base64")}` };
+  assert.equal((await fetch(`${url}/admin/broadcast`)).status, 401);
+  const page = await (await fetch(`${url}/admin/broadcast`, { headers: auth })).text();
+  const token = page.match(/name="csrf" value="([^"]+)"/)[1];
+  const post = (body, headers = {}) => fetch(`${url}/admin/broadcast`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded", ...headers },
+    body: new URLSearchParams(body).toString(),
+  });
+  assert.equal((await post({ csrf: "wrong", message: "hi", action: "test" })).status, 403);
+  assert.equal((await post({ csrf: token, message: "hi", action: "test" }, { "Sec-Fetch-Site": "cross-site" })).status, 403);
+  assert.equal((await post({ csrf: token, message: "hi", action: "test" }, { Origin: "https://evil.example" })).status, 403);
+  assert.equal((await post({ csrf: token, message: "hi", action: "test" }, { Origin: "not a url" })).status, 403);
+  assert.equal(submitted.length, 0);
+  const ok = await post({ csrf: token, message: "<b>hi</b>", action: "send", confirm: "yes" }, { "Sec-Fetch-Site": "same-origin" });
+  assert.equal(ok.status, 200);
+  const html = await ok.text();
+  assert.match(html, /Sent a test\./);
+  assert.match(html, /&lt;b&gt;hi&lt;\/b&gt;/, "typed text is escaped when shown again");
+  assert.deepEqual(submitted[0].options, { action: "send", confirmed: true });
+  server.close();
+});

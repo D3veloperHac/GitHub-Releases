@@ -88,8 +88,23 @@ function commandsMatch(wanted, existing) {
  * when guildId is set, otherwise everywhere), and removes copies left in the other
  * place so nothing shows up twice. Only writes to Discord when something differs.
  */
-async function syncCommands({ rest, clientId, guildId = null, guildIds = [], guildNames = new Map(), commands, log = console }) {
-  const wanted = commands.map((command) => (typeof command.toJSON === "function" ? command.toJSON() : command));
+async function syncCommands({
+  rest,
+  clientId,
+  guildId = null,
+  guildIds = [],
+  guildNames = new Map(),
+  commands,
+  // Commands only for the bot's owner, registered in that one server.
+  ownerGuildId = null,
+  ownerCommands = [],
+  log = console,
+}) {
+  const toJSON = (command) => (typeof command.toJSON === "function" ? command.toJSON() : command);
+  const ownerWanted = ownerGuildId ? ownerCommands.map(toJSON) : [];
+  // In development mode (guildId set) the owner commands join the others when it's the same server.
+  const sameServer = Boolean(guildId && ownerGuildId === guildId);
+  const wanted = [...commands.map(toJSON), ...(sameServer ? ownerWanted : [])];
   const target = guildId ? Routes.applicationGuildCommands(clientId, guildId) : Routes.applicationCommands(clientId);
   const where = guildId ? "the configured server" : "all servers";
 
@@ -108,7 +123,7 @@ async function syncCommands({ rest, clientId, guildId = null, guildIds = [], gui
   const strayPlaces = guildId
     ? [{ route: Routes.applicationCommands(clientId), label: "global" }]
     : guildIds
-        .filter(Boolean)
+        .filter((id) => id && id !== ownerGuildId)
         .map((id) => ({ route: Routes.applicationGuildCommands(clientId, id), label: `server ${serverLabel(guildNames.get(id), id)}` }));
 
   let duplicates = 0;
@@ -134,7 +149,25 @@ async function syncCommands({ rest, clientId, guildId = null, guildIds = [], gui
     log.info(`Removed ${parts.join(" and ")}.`);
   }
 
-  return Object.fromEntries(registered.map((command) => [command.name, command.id]));
+  const ids = Object.fromEntries(registered.map((command) => [command.name, command.id]));
+  if (ownerGuildId && !sameServer) {
+    // The owner's server has only the owner commands; the others come from the global list.
+    try {
+      const route = Routes.applicationGuildCommands(clientId, ownerGuildId);
+      const existingOwner = await rest.get(route);
+      let ownerRegistered = existingOwner;
+      if (!commandsMatch(ownerWanted, existingOwner)) {
+        ownerRegistered = await rest.put(route, { body: ownerWanted });
+        log.info(`Refreshed owner commands in server ${serverLabel(guildNames.get(ownerGuildId), ownerGuildId)}.`);
+      }
+      for (const command of ownerRegistered) {
+        ids[command.name] = command.id;
+      }
+    } catch (error) {
+      log.error(`Couldn't register owner commands in server ${ownerGuildId}: ${error.message}. Is the bot in that server?`);
+    }
+  }
+  return ids;
 }
 
 module.exports = { syncCommands, commandsMatch };

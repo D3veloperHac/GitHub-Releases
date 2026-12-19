@@ -6,7 +6,9 @@ These Terms of Service (“Terms”) apply to your use of the **GitHub Releases*
 
 ## The service
 
-The bot checks GitHub repositories chosen by server managers and posts announcements about new releases, tags, or commits in Discord channels. It is provided free of charge.
+The bot checks GitHub repositories chosen by server managers and posts announcements about new releases, tags, commits, deployments, issues, and pull requests in Discord channels (or by direct message, where chosen). It is provided free of charge.
+
+Occasionally, the bot's operator may send news about the bot itself, such as new features or planned downtime, to a server's owner by direct message or to its announcement channel. Server managers can choose where these go, or turn them off, with `/channel updates`.
 
 ## Your responsibilities
 

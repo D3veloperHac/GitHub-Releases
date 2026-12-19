@@ -721,3 +721,17 @@ test("/github connect reply is updated once GitHub finishes", async () => {
   assert.equal(await handle.notifyGitHubConnect("g", "u1", { ok: true, message: "Connected **me**." }), true);
   assert.match(interaction.replies.at(-1), /✅ Connected \*\*me\*\*/);
 });
+
+test("/broadcast is only for the bot owner; /channel updates saves the server's choice", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  const handle = createCommandHandler({ store, github: {}, isBotOwner: (id) => id === "owner", broadcaster: {} });
+  const interaction = fakeInteraction({ commandName: "broadcast", options: { send_to: "dm" } });
+  interaction.showModal = async () => { throw new Error("must not open"); };
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Only the bot's owner/);
+
+  const updates = fakeInteraction({ commandName: "channel", subcommand: "updates", options: { send_to: "off" } });
+  await handle(updates);
+  assert.equal(store.getUpdatesSetting("g"), "off");
+  assert.match(updates.replies[0], /turned off/);
+});

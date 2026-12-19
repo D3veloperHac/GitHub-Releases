@@ -230,3 +230,50 @@ test("LOG_LEVEL=all shows trace lines; other levels hide them", () => {
   assert.match(make("all")[0], /\[TRACE\] detail/);
   assert.deepEqual(make("debug"), []);
 });
+
+test("bot updates: checks, message styles, and who gets them", async () => {
+  const { normalizeBroadcast, buildBroadcastMessage, createBroadcaster } = require("../src/broadcast");
+  assert.throws(() => normalizeBroadcast({ message: "  " }), /Write a message/);
+  assert.throws(() => normalizeBroadcast({ message: "x", imageUrl: "http://x" }), /https/);
+  assert.throws(() => normalizeBroadcast({ message: "x".repeat(3000) }), /Use an embed/);
+  assert.throws(() => normalizeBroadcast({ style: "embed", message: "x", color: "red" }), /hex/);
+
+  const text = buildBroadcastMessage(normalizeBroadcast({ title: "News", message: "Hello @everyone" }));
+  assert.match(text.content, /^## News\nHello @everyone\n-# GitHub Releases update/);
+  assert.deepEqual(text.allowedMentions, { parse: [] });
+  const embed = buildBroadcastMessage(normalizeBroadcast({ style: "embed", title: "News", message: "Hi", color: "#123456", imageUrl: "https://x.example/a.png" }));
+  assert.equal(embed.embeds[0].color, 0x123456);
+  assert.equal(embed.embeds[0].image.url, "https://x.example/a.png");
+
+  // Servers: A (owner 1, has a channel), B (owner 1 again), C (owner 2, opted out), D (owner 3, wants DMs).
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("A", "chan-A");
+  store.setUpdatesSetting("C", "off");
+  store.setUpdatesSetting("D", "dm");
+  const dms = [];
+  const posts = [];
+  const guilds = new Map(["A", "B", "C", "D"].map((id, index) => [id, { id, name: id, ownerId: ["1", "1", "2", "3"][index] }]));
+  const client = {
+    user: { id: "bot" },
+    guilds: { cache: guilds },
+    channels: { fetch: async (id) => ({ id, isTextBased: () => true, permissionsFor: () => ({ has: () => true }), send: async () => posts.push(id) }) },
+    users: { fetch: async (id) => ({ id, send: async () => dms.push(id) }) },
+  };
+  const broadcaster = createBroadcaster({ client, store, logger: quiet, delayMs: 0 });
+  assert.deepEqual(broadcaster.preview("channel"), { servers: 4, channels: 1, ownerDms: 2, off: 1 });
+
+  const { total, done } = broadcaster.start(normalizeBroadcast({ message: "Hi" }), { target: "channel", by: "test" });
+  assert.equal(total, 4);
+  assert.throws(() => broadcaster.start(normalizeBroadcast({ message: "again" })), /still being sent/);
+  await done;
+  assert.deepEqual(posts, ["chan-A"]);
+  assert.deepEqual(dms.sort(), ["1", "3"], "owner 1 gets one DM for B; C opted out");
+  const status = broadcaster.status();
+  assert.equal(status.running, false);
+  assert.equal(status.sent, 3);
+  assert.equal(status.skipped, 1);
+
+  dms.length = 0;
+  await broadcaster.start(normalizeBroadcast({ message: "Hi" }), { target: "dm" }).done;
+  assert.deepEqual(dms.sort(), ["1", "3"], "one DM per owner");
+});

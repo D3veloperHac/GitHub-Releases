@@ -108,3 +108,17 @@ test("one server that can't be checked doesn't stop the rest", async () => {
   await syncCommands({ rest, clientId: "app", guildIds: ["1", "2"], commands, log: quiet });
   assert.deepEqual(rest.places.get(server("2")), []);
 });
+
+test("owner commands go only to the owner's server, and stay there on restart", async () => {
+  const { ownerCommands } = require("../src/commands");
+  const rest = fakeRest({ [global]: wanted.map(asDiscordReturns) });
+  const ids = await syncCommands({
+    rest, clientId: "app", guildIds: ["1", "9"], commands, ownerGuildId: "9", ownerCommands, log: quiet,
+  });
+  assert.deepEqual(rest.places.get(server("9")).map((command) => command.name), ["broadcast"]);
+  assert.ok(!rest.places.get(global).some((command) => command.name === "broadcast"));
+  assert.ok(ids.broadcast && ids.repo);
+  rest.calls.length = 0;
+  await syncCommands({ rest, clientId: "app", guildIds: ["1", "9"], commands, ownerGuildId: "9", ownerCommands, log: quiet });
+  assert.deepEqual(rest.calls.filter(([kind]) => kind === "put"), [], "nothing rewritten or removed");
+});

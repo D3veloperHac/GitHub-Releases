@@ -8,6 +8,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 - Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, **commits** on a branch, new **issues**, merged **pull requests**, and **star milestones** (sent by DM). A repository can have several watches, each with its own settings.
 - Per-watch options: skip pre-releases, ping a role, post to a different channel or by DM, filters (tag patterns like `v*`, issue/PR labels, skip bots and `[skip ci]`/`chore:` commits, releases only with files), a discussion thread under each announcement, a daily or weekly digest instead of one post per item, and a custom colour, title and notes length.
 - When a release's notes or files change within a week of being announced, the announcement is edited to match.
+- The bot's owner can send occasional updates (a normal message or an embed) to every server: to the server owners' DMs or to each announcement channel, with `/broadcast` or from the dashboard. Servers choose where they get them, or turn them off, with `/channel updates`.
 - `/latest` lets anyone see a repository's latest release with download buttons, visible only to them.
 - `/github connect` lets each server connect its own GitHub (through a GitHub App), so it can watch its own private repositories without access to anyone else's.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
@@ -44,6 +45,7 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | --- | --- |
 | `/channel set channel:#releases` | Set the server's announcement channel |
 | `/channel show` | Show the current announcement channel |
+| `/channel updates send_to:` | Choose where news about the bot itself goes: the owner's DMs, the announcement channel, or off |
 | `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Start watching a repository. Leave out `watch` to tick several watches at once from a menu |
 | `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [filter] [skip_bots] [files_only] [threads] [dm] [digest] [color] [notes] [title] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name [watch]` | Stop watching a repository, or just one of its watches |
@@ -72,6 +74,15 @@ Options:
 - `reset`: clear the per-repository channel, ping role, filter, colour or title.
 
 Configuration commands require the Discord **Manage Server** permission. Repositories can be added before setting a channel; pending releases are checked once a channel is configured.
+
+## Sending bot updates (owner only)
+
+Set `BOT_OWNER_IDS` to your Discord user ID (the application's owner is always allowed) and `OWNER_GUILD_ID` to your own server's ID. Then:
+
+- **In Discord:** `/broadcast send_to:… style:…` in your server opens a form for the title, message (several lines, Markdown), colour and image. You get a preview and buttons to send a test to yourself, send it, or cancel. Nobody else can see the command.
+- **On the dashboard:** open `/admin/broadcast` (or "Send an update" on `/admin`), fill in the form, send a test, then tick "I'm sure" and send.
+
+Each server gets one copy; a person who owns several servers gets one DM. When a server has no announcement channel, its owner gets a DM instead. Messages are sent about one per second, never ping anyone, and end with a note on how to turn them off. Use this rarely: mass DMs that people didn't ask for can get a bot flagged by Discord.
 
 ## Per-server GitHub connections (optional)
 

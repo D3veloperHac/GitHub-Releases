@@ -16,6 +16,7 @@ The bot stores only what it needs to post announcements. For each Discord server
 | GitHub repository names, and the watch mode and branch chosen for each | To know what to check |
 | The last release, tag, or commit already announced | To avoid announcing the same thing twice |
 | The time of the last check and the last error, if any | To show in `/status` |
+| Where the server wants bot updates (`/channel updates`) | To send occasional news about the bot to the right place, or not at all |
 | The Discord user ID of whoever added a watch or turned on `dm` | To send that watch's direct messages (such as star milestones) |
 | IDs of announcement messages from the last 7 days | To edit an announcement when its release notes or files change |
 | Queued digest lines (titles and links of commits, tags, issues, pull requests) | To post the daily or weekly digest; deleted once posted |
