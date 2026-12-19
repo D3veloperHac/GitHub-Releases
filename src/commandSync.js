@@ -96,7 +96,7 @@ async function syncCommands({ rest, clientId, guildId = null, guildIds = [], gui
   const existing = await rest.get(target);
   let registered = existing;
   if (commandsMatch(wanted, existing)) {
-    log.info(`Slash commands for ${where} are up to date.`);
+    (log.debug ?? log.info)(`Slash commands for ${where} are up to date.`);
   } else {
     registered = await rest.put(target, { body: wanted });
     log.info(`Refreshed slash commands for ${where}.`);

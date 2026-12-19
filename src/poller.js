@@ -112,7 +112,7 @@ async function getDeploymentChanges(github, repository, deployment, deployments,
       compareUrl: comparison.html_url || `https://github.com/${repository}/compare/${previous.sha}...${deployment.sha}`,
     };
   } catch (error) {
-    logger.info(`Couldn't get the changes for a deployment: ${hideRepository(error.message, repository)}`);
+    (logger.warn ?? logger.info)(`Couldn't get the changes for a deployment: ${hideRepository(error.message, repository)}`);
     return null;
   }
 }
@@ -207,7 +207,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     const previous = loggedErrors.get(key);
     if (error && error !== previous) {
       loggedErrors.set(key, error);
-      logger.error(`Couldn't check a ${watch} watch in server ${serverName(guildId)}: ${hideRepository(error, repository)} (logged once until it changes; see /status)`);
+      (logger.warn ?? logger.error)(`Couldn't check a ${watch} watch in server ${serverName(guildId)}: ${hideRepository(error, repository)} (logged once until it changes; see /status)`);
     } else if (!error && previous) {
       loggedErrors.delete(key);
       logger.info(`A ${watch} watch in server ${serverName(guildId)} is working again.`);

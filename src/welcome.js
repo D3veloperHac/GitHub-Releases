@@ -42,7 +42,7 @@ async function sendWelcome(guild, message, { log = console, now = Date.now() } =
       log.info(`Added to server "${serverLabel(guild.name, guild.id)}", welcome posted`);
       return "channel";
     } catch (error) {
-      log.info(`Couldn't post a welcome in server "${serverLabel(guild.name, guild.id)}": ${error.message}`);
+      (log.warn ?? log.info)(`Couldn't post a welcome in server "${serverLabel(guild.name, guild.id)}": ${error.message}`);
     }
   }
   try {
@@ -51,7 +51,7 @@ async function sendWelcome(guild, message, { log = console, now = Date.now() } =
     log.info(`Added to server "${serverLabel(guild.name, guild.id)}", welcome sent to the owner by DM`);
     return "dm";
   } catch (error) {
-    log.info(`Added to server "${serverLabel(guild.name, guild.id)}", couldn't send a welcome (${error.message})`);
+    (log.warn ?? log.info)(`Added to server "${serverLabel(guild.name, guild.id)}", couldn't send a welcome (${error.message})`);
     return null;
   }
 }

@@ -21,7 +21,7 @@ function createBotListClient({ token, botId, fetchImpl = fetch, log = console })
     if (!token) return;
     try {
       await post("commands", commands.map((command) => (typeof command.toJSON === "function" ? command.toJSON() : command)));
-      log.info("Sent the command list to discordbotlist.com.");
+      (log.debug ?? log.info)("Sent the command list to discordbotlist.com.");
     } catch (error) {
       log.error(`Couldn't send the command list to discordbotlist.com: ${error.message}`);
     }

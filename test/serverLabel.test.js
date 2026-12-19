@@ -37,7 +37,24 @@ test("log lines get a timestamp, and errors don't name the repository", () => {
   addTimestamps(fake);
   addTimestamps(fake); // only once
   fake.info("New commit in server \"x\"");
-  assert.match(lines[0], /^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] New commit in server "x"$/);
+  assert.match(lines[0], /^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] \[INFO\]  New commit in server "x"$/);
   assert.equal(hideRepository("Repository Me/Secret was not found or is not accessible.", "me/secret"), "the repository was not found or is not accessible.");
   assert.equal(hideRepository("Branch `dev` was not found in me/secret.", "me/secret"), "Branch `dev` was not found in the repository.");
+});
+
+test("LOG_LEVEL hides lower levels and tags each line", () => {
+  const { addTimestamps } = require("../src/logging");
+  const lines = [];
+  const push = (...a) => lines.push(a.join(" "));
+  const env = { LOG_LEVEL: "warn" };
+  const fake = { log: push, info: push, warn: push, error: push, debug: push };
+  addTimestamps(fake, env);
+  fake.debug("d"); fake.info("i"); fake.warn("w"); fake.error("e");
+  assert.deepEqual(lines.map((line) => line.slice(22)), ["[WARN]  w", "[ERROR] e"]);
+  env.LOG_LEVEL = "debug";
+  fake.debug("d");
+  assert.equal(lines.at(-1).slice(22), "[DEBUG] d");
+  env.LOG_LEVEL = "nonsense"; // falls back to info
+  fake.debug("hidden"); fake.info("shown");
+  assert.equal(lines.at(-1).slice(22), "[INFO]  shown");
 });
