@@ -51,7 +51,11 @@ function createGitHubClient(token) {
     if (useToken) {
       headers.Authorization = `Bearer ${await getToken()}`;
     }
-    return fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+    const started = Date.now();
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+    console.trace?.(`GitHub GET ${url.pathname ?? url}${url.search ?? ""} → ${response.status} in ${Date.now() - started} ms`
+      + ` (rate limit left: ${response.headers?.get?.("x-ratelimit-remaining") ?? "?"}${useToken ? "" : ", no token"})`);
+    return response;
   }
 
   /**

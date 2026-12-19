@@ -283,6 +283,7 @@ function createPoller({
   function poll() {
     if (!currentPoll) {
       status.lastPollStartedAt = Date.now();
+      logger.trace?.("Check started");
       currentPoll = (async () => {
         sharedClients = new Map();
         try {
@@ -297,6 +298,7 @@ function createPoller({
       })().finally(() => {
         sharedClients = null;
         status.lastPollFinishedAt = Date.now();
+        logger.trace?.(`Check finished in ${status.lastPollFinishedAt - status.lastPollStartedAt} ms`);
         currentPoll = null;
       });
     }
@@ -350,6 +352,7 @@ function createPoller({
 
   async function pollSubscription(subscription) {
     const { guild_id: guildId, repository } = subscription;
+    logger.trace?.(`Checking ${repository} (${subscription.watch}) for server ${serverName(guildId)}`);
     if (!subscription.dm && !subscription.channel_id && !store.getChannel(guildId)) {
       record(subscription, "No announcement channel is set.");
       return;

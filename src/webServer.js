@@ -189,6 +189,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboardP
   // Wrong dashboard passwords per address, to slow down guessing.
   const failedLogins = new Map();
   const server = http.createServer((request, response) => {
+    log.trace?.(`Web ${request.method} ${request.url?.split("?")[0]} from ${request.socket.remoteAddress ?? "unknown"}`);
     for (const [name, value] of Object.entries(BASE_HEADERS)) {
       response.setHeader(name, value);
     }

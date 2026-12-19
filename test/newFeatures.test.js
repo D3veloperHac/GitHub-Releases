@@ -217,3 +217,16 @@ test("GitHub App: signed state and app JWT", () => {
   assert.ok(crypto.verify("RSA-SHA256", Buffer.from(`${header}.${payload}`), publicKey, Buffer.from(signature, "base64url")));
   assert.equal(JSON.parse(Buffer.from(payload, "base64url")).iss, "42");
 });
+
+test("LOG_LEVEL=all shows trace lines; other levels hide them", () => {
+  const { addTimestamps } = require("../src/logging");
+  const make = (level) => {
+    const lines = [];
+    const target = { log: (...args) => lines.push(args.join(" ")), info() {}, warn() {}, error() {}, debug() {} };
+    addTimestamps(target, { LOG_LEVEL: level });
+    target.trace("detail");
+    return lines;
+  };
+  assert.match(make("all")[0], /\[TRACE\] detail/);
+  assert.deepEqual(make("debug"), []);
+});

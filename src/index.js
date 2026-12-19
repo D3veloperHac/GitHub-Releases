@@ -1,4 +1,4 @@
-const { addTimestamps } = require("./logging");
+const { addTimestamps, tracing } = require("./logging");
 addTimestamps();
 
 const {
@@ -64,7 +64,19 @@ async function main() {
 
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
 
+  if (tracing()) {
+    // Discord gateway and REST details (heartbeats, rate limits, reconnects).
+    client.on(Events.Debug, (message) => console.trace(`Discord: ${message}`));
+    client.on(Events.Warn, (message) => console.warn(`Discord: ${message}`));
+    client.rest.on("rateLimited", (info) => console.trace(`Discord rate limit: ${info.method} ${info.route}, retry in ${info.timeToReset} ms`));
+    client.rest.on("response", (request, response) => console.trace(`Discord ${request.method} ${request.route} → ${response.status}`));
+    process.on("warning", (warning) => console.trace(`Node warning: ${warning.name}: ${warning.message}`));
+  }
+
   client.on(Events.InteractionCreate, (interaction) => {
+    console.trace(`Interaction: ${interaction.isAutocomplete() ? "autocomplete" : interaction.isChatInputCommand?.() ? "command" : "component"}`
+      + ` /${[interaction.commandName, interaction.options?.getSubcommand?.(false)].filter(Boolean).join(" ")}`
+      + ` by ${interaction.user?.username ?? "?"} (${interaction.user?.id}) in ${interaction.guild ? `server "${serverLabel(interaction.guild.name, interaction.guildId)}"` : "a DM"}`);
     if (interaction.isAutocomplete()) {
       void handleCommand(interaction).catch((error) => {
         console.error(`Autocomplete failed: ${error.message}`);
