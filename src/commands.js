@@ -588,6 +588,8 @@ function createCommandHandler({
 }) {
   const clientFor = (guildId) => githubFor(guildId) ?? github;
   const latestCooldowns = new Map();
+  // Open /github connect replies, so they can be updated once GitHub finishes.
+  const pendingConnects = new Map();
   /**
    * The bot's GitHub token may see private repositories. Only servers the bot
    * owner trusts may use those; everyone else gets the same answer as for a
@@ -1270,6 +1272,38 @@ function createCommandHandler({
       components: [{ type: 1, components: [linkButton("Connect GitHub", githubApp.installUrl(interaction.guildId, interaction.user.id))] }],
       flags: MessageFlags.Ephemeral,
     });
+    // Discord lets a reply be edited for 15 minutes, as long as the link works.
+    const key = `${interaction.guildId}:${interaction.user.id}`;
+    pendingConnects.set(key, { interaction, at: Date.now() });
+    setTimeout(() => {
+      if (pendingConnects.get(key)?.interaction === interaction) {
+        pendingConnects.delete(key);
+      }
+    }, 15 * 60 * 1000).unref?.();
+  }
+
+  /** Updates the /github connect reply after the GitHub page finishes. */
+  async function notifyGitHubConnect(guildId, userId, { ok, message }) {
+    const key = `${guildId}:${userId}`;
+    const pending = pendingConnects.get(key);
+    if (!pending) {
+      return false;
+    }
+    if (ok) {
+      pendingConnects.delete(key);
+    }
+    try {
+      await pending.interaction.editReply({
+        content: ok
+          ? `✅ ${message}\nCheck it any time with ${commandMention("github status", getCommandIds())}.`
+          : `⚠️ Couldn't connect GitHub: ${message}\nYou can try the button again.`,
+        allowedMentions: { parse: [] },
+        ...(ok ? { components: [] } : {}),
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function handleStatus(interaction) {
@@ -1327,6 +1361,7 @@ function createCommandHandler({
     }
   }
 
+  handleCommand.notifyGitHubConnect = notifyGitHubConnect;
   return handleCommand;
 }
 

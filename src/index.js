@@ -177,13 +177,10 @@ async function main() {
     }
 
     if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp) && !webServer) {
-      webServer = startWebServer({
-        githubSetupPath: githubApp?.callbackPath ?? null,
-        onGitHubSetup: githubApp ? async (query) => {
+      const connectGitHub = async (query, target) => {
           if (query.get("setup_action") === "request") {
             return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
           }
-          const target = githubApp.verifyState(query.get("state"));
           if (!target) {
             return { ok: false, message: "This link has expired or isn't valid. Run /github connect in your server again." };
           }
@@ -200,7 +197,20 @@ async function main() {
           githubApp.forget(installationId);
           store.setGuildGitHub(target.guildId, { installationId: Number(installationId), account, connectedBy: target.userId });
           console.info(`Server "${serverLabel(guild.name, guild.id)}" connected GitHub`);
-          return { ok: true, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and use /repo add in Discord.` };
+          return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and go back to Discord.` };
+        };
+      webServer = startWebServer({
+        githubSetupPath: githubApp?.callbackPath ?? null,
+        onGitHubSetup: githubApp ? async (query) => {
+          const target = githubApp.verifyState(query.get("state"));
+          const result = await connectGitHub(query, target).catch((error) => ({ ok: false, message: error.message }));
+          if (target) {
+            void handleCommand.notifyGitHubConnect(target.guildId, target.userId, {
+              ok: result.ok,
+              message: result.ok ? `Connected **${result.account ?? "your GitHub"}** to this server. You can now watch its private repositories with /repo add.` : result.message,
+            });
+          }
+          return result;
         } : null,
         port: config.webPort,
         voteSecret: config.voteWebhookSecret,

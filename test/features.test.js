@@ -709,3 +709,15 @@ test("/repo settings changes filters, digest, template and DMs; /latest works fo
   await handle(interaction);
   assert.match(messageText(edits[0]), /o\/r v9/);
 });
+
+test("/github connect reply is updated once GitHub finishes", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  const githubApp = { installUrl: () => "https://github.com/apps/x/installations/new?state=s" };
+  const handle = createCommandHandler({ store, github: {}, githubApp });
+  const interaction = fakeInteraction({ commandName: "github", subcommand: "connect" });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Install the GitHub app/);
+  assert.equal(await handle.notifyGitHubConnect("g", "someone-else", { ok: true, message: "x" }), false);
+  assert.equal(await handle.notifyGitHubConnect("g", "u1", { ok: true, message: "Connected **me**." }), true);
+  assert.match(interaction.replies.at(-1), /✅ Connected \*\*me\*\*/);
+});
