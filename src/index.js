@@ -1,3 +1,6 @@
+const { addTimestamps } = require("./logging");
+addTimestamps();
+
 const {
   Client,
   Events,
@@ -101,7 +104,7 @@ async function main() {
 
   client.on(Events.GuildCreate, (guild) => {
     void sendWelcome(guild, buildWelcomeMessage(commandIds, { supportServerUrl: config.supportServerUrl }))
-      .catch((error) => console.error(`Couldn't welcome server ${serverLabel(guild.name, guild.id)}: ${error.message}`));
+      .catch((error) => console.error(`Couldn't welcome server "${serverLabel(guild.name, guild.id)}": ${error.message}`));
   });
 
   // Delete a server's data when the bot is removed from it. An unavailable
@@ -111,11 +114,11 @@ async function main() {
       return;
     }
     try {
-      const removed = store.removeGuild(guild.id);
+      store.removeGuild(guild.id);
       updatePresence();
-      console.info(`Removed from server ${serverLabel(guild.name, guild.id)}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
+      console.info(`Removed from server "${serverLabel(guild.name, guild.id)}", its settings were deleted`);
     } catch (error) {
-      console.error(`Couldn't delete data for server ${serverLabel(guild.name, guild.id)}: ${error.message}`);
+      console.error(`Couldn't delete data for server "${serverLabel(guild.name, guild.id)}": ${error.message}`);
     }
   });
 
@@ -137,8 +140,8 @@ async function main() {
     const currentGuildIds = new Set(readyClient.guilds.cache.keys());
     for (const guildId of store.listGuildIds()) {
       if (!currentGuildIds.has(guildId)) {
-        const removed = store.removeGuild(guildId);
-        console.info(`No longer in server ${guildId}; deleted its settings and ${removed} repositor${removed === 1 ? "y" : "ies"}.`);
+        store.removeGuild(guildId);
+        console.info(`Removed from server "${guildId}" while offline, its settings were deleted`);
       }
     }
     try {

@@ -465,13 +465,13 @@ test("the same error is logged once, and recovery is logged", async () => {
   await poller.poll();
   await poller.poll();
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /Couldn't check o\/r \(releases\) for server g: refused/);
+  assert.match(errors[0], /Couldn't check a releases watch in server "g": refused/);
   assert.equal(store.getSubscription("g", "o/r").last_error, "refused"); // /status still sees it
 
   fail = false;
   await poller.poll();
   await poller.poll();
-  assert.deepEqual(infos, ["o/r (releases) for server g is working again."]);
+  assert.deepEqual(infos, ['A releases watch in server "g" is working again.']);
   assert.equal(store.getSubscription("g", "o/r").last_error, null);
 });
 

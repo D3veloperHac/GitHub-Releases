@@ -25,5 +25,19 @@ test("poller logs use the server's name", async () => {
   const github = { getNewReleases: async () => [{ id: 2, tag_name: "v2", html_url: "https://github.com/o/r/releases/2" }] };
   const poller = createPoller({ client, store, github, canUsePrivateRepositories: () => true, logger: { info: (m) => logs.push(m), error: (m) => logs.push(m) } });
   await poller.poll();
-  assert.ok(logs.includes("Announced o/r v2 in server Automata Devs (156)."), logs.join("\n"));
+  assert.ok(logs.includes('New release in server "Automata Devs (156)"'), logs.join("\n"));
+});
+
+test("log lines get a timestamp, and errors don't name the repository", () => {
+  const { addTimestamps, timestamp } = require("../src/logging");
+  const { hideRepository } = require("../src/poller");
+  assert.match(timestamp(new Date(2026, 11, 19, 14, 2, 9)), /^2026-12-19 14:02:09$/);
+  const lines = [];
+  const fake = { log: (...a) => lines.push(a.join(" ")), info: (...a) => lines.push(a.join(" ")), warn() {}, error() {} };
+  addTimestamps(fake);
+  addTimestamps(fake); // only once
+  fake.info("New commit in server \"x\"");
+  assert.match(lines[0], /^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] New commit in server "x"$/);
+  assert.equal(hideRepository("Repository Me/Secret was not found or is not accessible.", "me/secret"), "the repository was not found or is not accessible.");
+  assert.equal(hideRepository("Branch `dev` was not found in me/secret.", "me/secret"), "Branch `dev` was not found in the repository.");
 });

@@ -39,19 +39,19 @@ async function sendWelcome(guild, message, { log = console, now = Date.now() } =
   if (channel) {
     try {
       await channel.send(payload);
-      log.info(`Added to server ${serverLabel(guild.name, guild.id)}; posted a welcome in channel ${channel.id}.`);
+      log.info(`Added to server "${serverLabel(guild.name, guild.id)}", welcome posted`);
       return "channel";
     } catch (error) {
-      log.info(`Couldn't post a welcome in server ${serverLabel(guild.name, guild.id)}: ${error.message}`);
+      log.info(`Couldn't post a welcome in server "${serverLabel(guild.name, guild.id)}": ${error.message}`);
     }
   }
   try {
     const owner = await guild.fetchOwner();
     await owner.send(payload);
-    log.info(`Added to server ${serverLabel(guild.name, guild.id)}; sent the welcome to the owner by DM.`);
+    log.info(`Added to server "${serverLabel(guild.name, guild.id)}", welcome sent to the owner by DM`);
     return "dm";
   } catch (error) {
-    log.info(`Added to server ${serverLabel(guild.name, guild.id)}; couldn't send a welcome (${error.message}).`);
+    log.info(`Added to server "${serverLabel(guild.name, guild.id)}", couldn't send a welcome (${error.message})`);
     return null;
   }
 }

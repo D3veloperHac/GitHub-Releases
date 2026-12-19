@@ -78,7 +78,7 @@ async function sendAnnouncement(channel, message, logger = console) {
     try {
       await sent.crosspost();
     } catch (error) {
-      logger.error(`Couldn't publish announcement in channel ${channel.id}: ${error.message}`);
+      logger.error(`Couldn't publish an announcement in server "${serverLabel(channel.guild?.name, channel.guildId)}": ${error.message}`);
     }
   }
   return sent;
@@ -112,9 +112,17 @@ async function getDeploymentChanges(github, repository, deployment, deployments,
       compareUrl: comparison.html_url || `https://github.com/${repository}/compare/${previous.sha}...${deployment.sha}`,
     };
   } catch (error) {
-    logger.info(`Couldn't get the changes for deployment ${deployment.id} of ${repository}: ${error.message}`);
+    logger.info(`Couldn't get the changes for a deployment: ${hideRepository(error.message, repository)}`);
     return null;
   }
+}
+
+/** Error text for logs, with the repository's name taken out. */
+function hideRepository(message, repository) {
+  const escaped = repository.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return String(message)
+    .replace(new RegExp(`\\brepository\\s+${escaped}`, "gi"), "the repository")
+    .replace(new RegExp(escaped, "gi"), "the repository");
 }
 
 function createSharedGitHub(github) {
@@ -143,7 +151,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
   // Whether each repository is private, rechecked hourly, so a repository that
   // turns private stops being announced in servers that may not see it.
   const visibility = new Map();
-  const serverName = (guildId) => serverLabel(client.guilds?.cache?.get(guildId)?.name, guildId);
+  const serverName = (guildId) => `"${serverLabel(client.guilds?.cache?.get(guildId)?.name, guildId)}"`;
   async function isPrivate(repository) {
     const key = repository.toLowerCase();
     const cached = visibility.get(key);
@@ -199,10 +207,10 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     const previous = loggedErrors.get(key);
     if (error && error !== previous) {
       loggedErrors.set(key, error);
-      logger.error(`Couldn't check ${repository} (${watch}) for server ${serverName(guildId)}: ${error} (This is logged once until it changes; see /status.)`);
+      logger.error(`Couldn't check a ${watch} watch in server ${serverName(guildId)}: ${hideRepository(error, repository)} (logged once until it changes; see /status)`);
     } else if (!error && previous) {
       loggedErrors.delete(key);
-      logger.info(`${repository} (${watch}) for server ${serverName(guildId)} is working again.`);
+      logger.info(`A ${watch} watch in server ${serverName(guildId)} is working again.`);
     }
   }
 
@@ -254,7 +262,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
         await sendAnnouncement(channel, createReleaseMessage(repository, release, {
           pingRoleId: subscription.ping_role_id,
         }), logger);
-        logger.info(`Announced ${repository} ${release.tag_name || release.id} in server ${serverName(guildId)}.`);
+        logger.info(`New release in server ${serverName(guildId)}`);
       }
       store.updateSubscriptionById(subscription.id, { last_release_id: release.id });
     }
@@ -274,7 +282,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
     // GitHub lists newer-looking tags first; announce the oldest new tag first.
     const fresh = tags.filter((tag) => !seenSet.has(tag.name)).reverse();
     if (fresh.length > MAX_TAGS_PER_CHECK) {
-      logger.info(`${repository} has ${fresh.length} new tags; announcing the newest ${MAX_TAGS_PER_CHECK}.`);
+      logger.info(`${fresh.length} new tags at once in server ${serverName(guildId)}; announcing the newest ${MAX_TAGS_PER_CHECK}`);
     }
     for (const tag of fresh.slice(-MAX_TAGS_PER_CHECK)) {
       await sendAnnouncement(channel, createTagMessage(repository, tag, {
@@ -282,7 +290,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
       }), logger);
       seenSet.add(tag.name);
       store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify([...seenSet]) });
-      logger.info(`Announced tag ${repository} ${tag.name} in server ${serverName(guildId)}.`);
+      logger.info(`New tag in server ${serverName(guildId)}`);
     }
     store.updateSubscriptionById(subscription.id, { checkpoint: JSON.stringify(names) });
   }
@@ -326,7 +334,7 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
           pingRoleId: subscription.ping_role_id,
           changes: await getDeploymentChanges(github, repository, deployment, deployments, logger),
         }), logger);
-        logger.info(`Announced deployment ${deployment.id} of ${repository} to ${deployment.environment} in server ${serverName(guildId)}.`);
+        logger.info(`New deployment in server ${serverName(guildId)}`);
       }
     }
 
@@ -356,10 +364,10 @@ function createPoller({ client, store, github: baseGitHub, logger = console, can
       pingRoleId: subscription.ping_role_id,
     }), logger);
     store.updateSubscriptionById(subscription.id, { checkpoint: commits[0].sha });
-    logger.info(`Announced ${fresh.length} commit(s) on ${repository} in server ${serverName(guildId)}.`);
+    logger.info(`${fresh.length === 1 ? "New commit" : `${fresh.length} new commits`} in server ${serverName(guildId)}`);
   }
 
   return { poll, stop, status: () => ({ ...status }) };
 }
 
-module.exports = { getDeploymentChanges, createPoller, createBaseline, createSharedGitHub, sendAnnouncement };
+module.exports = { hideRepository, getDeploymentChanges, createPoller, createBaseline, createSharedGitHub, sendAnnouncement };
