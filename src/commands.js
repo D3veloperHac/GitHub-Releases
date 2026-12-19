@@ -399,11 +399,16 @@ function commandMention(path, commandIds = {}) {
   return id ? `</${path}:${id}>` : `/${path}`;
 }
 
-function inviteUrl(clientId) {
+/** The "Add to Discord" link. With `guildId`, the server is already chosen. */
+function inviteUrl(clientId, { guildId = null } = {}) {
   const url = new URL("https://discord.com/oauth2/authorize");
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("permissions", INVITE_PERMISSIONS);
   url.searchParams.set("scope", "bot applications.commands");
+  if (guildId) {
+    url.searchParams.set("guild_id", guildId);
+    url.searchParams.set("disable_guild_select", "true");
+  }
   return url.toString();
 }
 
@@ -620,6 +625,31 @@ function checkPingRole(role, interaction) {
   return [role.id, warning];
 }
 
+/**
+ * Which GitHub client a server uses, and whether it may watch a repository.
+ * Shared by the slash commands and the dashboard.
+ */
+function createRepositoryGuard({ github, githubFor = () => null, canUsePrivateRepositories = () => false }) {
+  const clientFor = (guildId) => githubFor(guildId) ?? github;
+  return {
+    clientFor,
+    /**
+     * The bot's GitHub token may see private repositories. Only servers the bot
+     * owner trusts may use those; everyone else gets the same answer as for a
+     * repository that doesn't exist, so private names aren't revealed.
+     */
+    async checkRepositoryAllowed(guildId, repository) {
+      if (canUsePrivateRepositories(guildId)) {
+        return;
+      }
+      const info = await clientFor(guildId).getRepository(repository);
+      if (info.private) {
+        throw new Error(`Repository ${repository} was not found or is not accessible.`);
+      }
+    },
+  };
+}
+
 function createCommandHandler({
   store,
   github,
@@ -636,24 +666,10 @@ function createCommandHandler({
   isBotOwner = () => false,
   broadcaster = null,
 }) {
-  const clientFor = (guildId) => githubFor(guildId) ?? github;
+  const { clientFor, checkRepositoryAllowed } = createRepositoryGuard({ github, githubFor, canUsePrivateRepositories });
   const latestCooldowns = new Map();
   // Open /github connect replies, so they can be updated once GitHub finishes.
   const pendingConnects = new Map();
-  /**
-   * The bot's GitHub token may see private repositories. Only servers the bot
-   * owner trusts may use those; everyone else gets the same answer as for a
-   * repository that doesn't exist, so private names aren't revealed.
-   */
-  async function checkRepositoryAllowed(guildId, repository) {
-    if (canUsePrivateRepositories(guildId)) {
-      return;
-    }
-    const info = await clientFor(guildId).getRepository(repository);
-    if (info.private) {
-      throw new Error(`Repository ${repository} was not found or is not accessible.`);
-    }
-  }
 
   async function handleAutocomplete(interaction) {
     if (!interaction.inGuild() || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
@@ -1551,5 +1567,17 @@ module.exports = {
   formatRepositoryPages,
   normalizeRepository,
   normalizeBranch,
+  normalizeEnvironment,
+  parseColor,
+  checkWatchSettings,
+  checkChannelPermissions,
+  checkPingRole,
+  createRepositoryGuard,
+  describeSubscription,
+  INVITE_PERMISSIONS,
+  SETTING_WATCHES,
+  WATCH_LABELS,
+  WATCH_DESCRIPTIONS,
+  WATCH_NAMES,
   WATCH_TYPES,
 };

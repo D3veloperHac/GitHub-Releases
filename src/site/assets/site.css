@@ -232,6 +232,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 .message-card h1 { font-size: 22px; margin-bottom: 10px; }
 .message-card p { color: var(--text-2); }
 .message-card p.muted { color: var(--muted); margin-top: 14px; }
+.message-actions { margin-top: 22px; }
 .message-foot { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .not-found { padding: 120px 0; text-align: center; }
 .not-found h1 { font-size: 36px; margin: 8px 0 10px; }

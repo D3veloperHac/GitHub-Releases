@@ -23,9 +23,18 @@ The bot stores only what it needs to post announcements. For each Discord server
 | For servers that use `/github connect`: the GitHub App installation ID, the GitHub account name, and the Discord user ID of who connected it | To check that server's repositories with its own GitHub access |
 | An activity log for the last 30 days: what was announced (repository, kind, and a version, `#number`, or count, never titles or text), when a watch stopped or started working, and when the bot joined the server | For the bot owner's dashboard, to spot problems; entries are deleted after 30 days |
 
+## Signing in to the dashboard
+
+If you sign in to the dashboard (`/dashboard` on the bot's website) with Discord, Discord shares your user ID, username, display name, avatar, and the list of servers you're in with your permissions there (the `identify` and `guilds` scopes). The bot also receives a sign-in token from Discord.
+
+- These are kept **in memory only**, while you're signed in (at most 7 days, or until the bot restarts). They are never written to the database or the logs.
+- The server list is only used to show which of your servers you can manage. Before showing or changing a server's settings, the bot asks Discord directly whether you have the Manage Server permission there.
+- Signing out deletes them and revokes the token.
+- Changes you make in the dashboard are stored like the same changes made with slash commands (see the table above), including your user ID when you add a watch or turn on `dm`.
+
 ## What we don't store
 
-- We do **not** store message content, usernames, or member lists, and no user IDs other than those listed above.
+- We do **not** store message content, usernames, or member lists, and no user IDs other than those listed above. Dashboard sign-ins are only kept in memory (see above).
 - We do **not** store GitHub passwords or tokens. The GitHub sign-in during `/github connect` is only used once, to check you can access the installation, and is then revoked.
 - We do **not** read messages. The bot only receives slash commands and button clicks you send to it, and does not request the Message Content, Server Members, or Presence intents.
 - We do **not** sell, rent, or share data for advertising.
@@ -49,7 +58,7 @@ Stored data is used only to run the bot's features: checking the configured GitH
 
 ## Your choices and deletion
 
-- Server managers can view the stored repository settings with `/repo list` and `/status`, change them with `/repo settings`, and delete them with `/repo remove`.
+- Server managers can view the stored repository settings with `/repo list` and `/status` or on the dashboard, change them with `/repo settings` or the dashboard, and delete them with `/repo remove` or the dashboard.
 - To delete all data for a server, remove the bot from the server.
 - For any other request, including access or deletion requests, contact us through the support server linked from the bot's `/help` command, or by opening an issue on the [GitHub repository](https://github.com/D3veloperHac/github-releases/issues).
 

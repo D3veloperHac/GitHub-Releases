@@ -27,8 +27,13 @@ function createAppJwt(appId, privateKey, now = Date.now()) {
  * it, and until when it's valid. Stops someone from attaching their GitHub
  * to a server they didn't start the connection from.
  */
-function signState(secret, { guildId, userId }, now = Date.now()) {
-  const body = base64url(JSON.stringify({ g: guildId, u: userId, e: now + STATE_TTL_MS, n: crypto.randomBytes(8).toString("hex") }));
+function signState(secret, { guildId, userId, fromDashboard = false }, now = Date.now()) {
+  const fields = { g: guildId, u: userId, e: now + STATE_TTL_MS, n: crypto.randomBytes(8).toString("hex") };
+  if (fromDashboard) {
+    // Started from the web dashboard, so the GitHub page links back to it.
+    fields.d = 1;
+  }
+  const body = base64url(JSON.stringify(fields));
   const mac = crypto.createHmac("sha256", secret).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
@@ -48,7 +53,7 @@ function verifyState(secret, state, now = Date.now()) {
     if (typeof parsed.e !== "number" || parsed.e < now || !/^\d{15,22}$/.test(parsed.g) || !/^\d{15,22}$/.test(parsed.u)) {
       return null;
     }
-    return { guildId: parsed.g, userId: parsed.u };
+    return { guildId: parsed.g, userId: parsed.u, fromDashboard: parsed.d === 1 };
   } catch {
     return null;
   }
@@ -89,9 +94,9 @@ function createGitHubApp({ appId, slug, privateKey, clientId, clientSecret, publ
 
   return {
     callbackPath: "/github/setup",
-    installUrl(guildId, userId) {
+    installUrl(guildId, userId, { fromDashboard = false } = {}) {
       const url = new URL(`https://github.com/apps/${slug}/installations/new`);
-      url.searchParams.set("state", signState(clientSecret, { guildId, userId }));
+      url.searchParams.set("state", signState(clientSecret, { guildId, userId, fromDashboard }));
       return url.toString();
     },
     verifyState: (state) => verifyState(clientSecret, state),

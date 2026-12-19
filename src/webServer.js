@@ -19,11 +19,12 @@ function sameSecret(given, expected) {
 /**
  * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
  *  - /, /terms, /privacy  the public site (src/site), unless turned off
+ *  - /dashboard           the dashboard for server managers (src/panel), when Discord sign-in is set up
  *  - /admin               the admin dashboard (src/dashboard), when a password is set
  *  - /github/setup        where GitHub sends people after /github connect
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, site = null, brand = {}, githubSetupPath = null, onGitHubSetup = null, log = console }) {
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, panel = null, site = null, brand = {}, githubSetupPath = null, onGitHubSetup = null, log = console }) {
   const server = http.createServer((request, response) => {
     log.trace?.(`Web ${request.method} ${request.url?.split("?")[0]} from ${request.socket.remoteAddress ?? "unknown"}`);
     for (const [name, value] of Object.entries(BASE_HEADERS)) {
@@ -46,7 +47,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
           log.warn?.(`GitHub connection failed: ${error.message}`);
           return { ok: false, message: error.message };
         })
-        .then(({ ok, message }) => {
+        .then(({ ok, message, link = null }) => {
           response.writeHead(ok ? 200 : 400, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -54,7 +55,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
             "X-Frame-Options": "DENY",
             "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src https://cdn.discordapp.com; base-uri 'none'; form-action 'none'",
           });
-          response.end(messagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message, { ok, ...brand }));
+          response.end(messagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message, { ok, ...brand, link }));
         });
       return;
     }
@@ -67,6 +68,9 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
     }
     if (dashboard && (path === "/admin" || path.startsWith("/admin/"))) {
       return dashboard.handle(request, response);
+    }
+    if (panel && (path === "/dashboard" || path.startsWith("/dashboard/"))) {
+      return panel.handle(request, response);
     }
     if (site && (request.method === "GET" || request.method === "HEAD")) {
       void site.notFound(request, response);
@@ -83,7 +87,8 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
   server.listen(port, () => {
     const parts = [];
     if (site) parts.push("public site at /");
-    if (dashboard) parts.push("dashboard at /admin");
+    if (panel) parts.push("dashboard at /dashboard");
+    if (dashboard) parts.push("admin at /admin");
     if (onGitHubSetup) parts.push(`GitHub setup at ${githubSetupPath}`);
     if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
     log.info(`Web server on port ${server.address().port}: ${parts.join(", ")}.`);

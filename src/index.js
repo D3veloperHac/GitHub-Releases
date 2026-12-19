@@ -12,7 +12,7 @@ const {
 const config = require("./config");
 const { openDatabase, createStore } = require("./database");
 const { createGitHubClient } = require("./github");
-const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, ownerCommands, createCommandHandler, inviteUrl } = require("./commands");
+const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, ownerCommands, createCommandHandler, createRepositoryGuard, inviteUrl } = require("./commands");
 const { createBroadcaster, normalizeBroadcast } = require("./broadcast");
 const { sendWelcome } = require("./welcome");
 const { serverLabel } = require("./serverLabel");
@@ -31,6 +31,9 @@ const { createGitHubApp } = require("./githubApp");
 const { createDashboard } = require("./dashboard");
 const { createDashboardSource } = require("./dashboard/source");
 const { createSite } = require("./site");
+const { createPanel } = require("./panel");
+const { createPanelService } = require("./panel/service");
+const { createDiscordOAuth } = require("./panel/oauth");
 
 async function main() {
   const db = openDatabase(config.databasePath);
@@ -169,6 +172,9 @@ async function main() {
     if (config.dashboardPassword && config.dashboardPassword.length < 16) {
       console.warn("DASHBOARD_PASSWORD is short. Use at least 16 random characters.");
     }
+    if (config.discordClientSecret && !config.githubApp.publicUrl) {
+      console.warn("DISCORD_CLIENT_SECRET is set but PUBLIC_URL isn't, so the dashboard is off. Set PUBLIC_URL to the bot's web address.");
+    }
 
     try {
       const application = await readyClient.application.fetch();
@@ -218,7 +224,8 @@ async function main() {
       setInterval(() => void botList.postStats(readyClient.guilds.cache.size), 30 * 60 * 1000).unref();
     }
 
-    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp) && !webServer) {
+    const panelEnabled = Boolean(config.discordClientSecret && config.githubApp.publicUrl);
+    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp || panelEnabled) && !webServer) {
       const connectGitHub = async (query, target) => {
         if (query.get("setup_action") === "request") {
           return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
@@ -240,7 +247,7 @@ async function main() {
         store.setGuildGitHub(target.guildId, { installationId: Number(installationId), account, connectedBy: target.userId });
         console.info(`Server "${serverLabel(guild.name, guild.id)}" connected GitHub`);
         store.addEvent("github", { guildId: guild.id, detail: account });
-        return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}. You can close this page and go back to Discord.` };
+        return { ok: true, account, message: `Connected ${account ?? "your GitHub"} to ${guild.name}.` };
       };
       const submitUpdate = async (values, { action, confirmed }) => {
         const update = normalizeBroadcast({
@@ -284,6 +291,31 @@ async function main() {
         source,
       }) : null;
       const avatarUrl = readyClient.user.displayAvatarURL({ size: 256, extension: "png" });
+      const voteUrl = config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null;
+      // The dashboard where server managers sign in with Discord and set the bot up.
+      const panel = panelEnabled ? createPanel({
+        oauth: createDiscordOAuth({
+          clientId: config.discordClientId,
+          clientSecret: config.discordClientSecret,
+          redirectUri: `${config.githubApp.publicUrl}/dashboard/callback`,
+        }),
+        service: createPanelService({
+          client: readyClient,
+          store,
+          guard: createRepositoryGuard({ github, githubFor, canUsePrivateRepositories }),
+          githubApp,
+          clientId: config.discordClientId,
+        }),
+        brand: () => ({
+          botName: readyClient.user.username,
+          avatarUrl,
+          inviteUrl: inviteUrl(config.discordClientId),
+          supportUrl: config.supportServerUrl,
+          voteUrl,
+          sourceUrl: SOURCE_URL,
+        }),
+        publicUrl: config.githubApp.publicUrl,
+      }) : null;
       const site = config.publicPage ? createSite({
         // Public numbers and links only: never server names, repositories or IDs.
         getData: () => {
@@ -303,20 +335,25 @@ async function main() {
             commands: COMMAND_HELP,
             inviteUrl: inviteUrl(config.discordClientId),
             supportUrl: config.supportServerUrl,
-            voteUrl: config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null,
+            voteUrl,
             sourceUrl: SOURCE_URL,
             publicUrl: config.githubApp.publicUrl,
+            dashboardUrl: panel ? "/dashboard" : null,
           };
         },
       }) : null;
       webServer = startWebServer({
         dashboard,
+        panel,
         site,
         brand: { botName: readyClient.user.username, avatarUrl },
         githubSetupPath: githubApp?.callbackPath ?? null,
         onGitHubSetup: githubApp ? async (query) => {
           const target = githubApp.verifyState(query.get("state"));
           const result = await connectGitHub(query, target).catch((error) => ({ ok: false, message: error.message }));
+          if (target?.fromDashboard && panel) {
+            result.link = { href: `/dashboard/servers/${target.guildId}`, label: "Back to the dashboard" };
+          }
           if (target) {
             void handleCommand.notifyGitHubConnect(target.guildId, target.userId, {
               ok: result.ok,

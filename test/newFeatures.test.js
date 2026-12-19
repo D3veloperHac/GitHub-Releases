@@ -205,7 +205,9 @@ test("older databases get the new columns", () => {
 
 test("GitHub App: signed state and app JWT", () => {
   const state = signState("secret", { guildId: "123456789012345678", userId: "223456789012345678" });
-  assert.deepEqual(verifyState("secret", state), { guildId: "123456789012345678", userId: "223456789012345678" });
+  assert.deepEqual(verifyState("secret", state), { guildId: "123456789012345678", userId: "223456789012345678", fromDashboard: false });
+  const fromDashboard = signState("secret", { guildId: "123456789012345678", userId: "223456789012345678", fromDashboard: true });
+  assert.equal(verifyState("secret", fromDashboard).fromDashboard, true);
   assert.equal(verifyState("other", state), null);
   const [body, mac] = state.split(".");
   assert.equal(verifyState("secret", `${body}x.${mac}`), null);

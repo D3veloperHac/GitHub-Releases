@@ -79,7 +79,7 @@ function createSite({ getData, log = console }) {
       try {
         if (pathname === "/robots.txt") {
           response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" });
-          response.end("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /github/\n");
+          response.end("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /dashboard\nDisallow: /github/\n");
           return;
         }
         const value = await data();

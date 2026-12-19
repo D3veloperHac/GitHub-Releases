@@ -87,6 +87,7 @@ test("other paths get a 404 page, robots.txt keeps crawlers out of the dashboard
   assert.doesNotMatch(page, /rel="canonical"/);
   const robots = await (await fetch(url + "/robots.txt")).text();
   assert.match(robots, /Disallow: \/admin/);
+  assert.match(robots, /Disallow: \/dashboard/);
   const icon = await fetch(url + "/favicon.ico", { redirect: "manual" });
   assert.equal(icon.status, 302);
   assert.equal(icon.headers.get("location"), "https://cdn.discordapp.com/avatars/1/a.png");
@@ -106,6 +107,30 @@ test("the GitHub setup page uses the site's style and escapes the message", asyn
   assert.match(html, /Couldn&#39;t connect GitHub/);
   assert.match(html, /Bad &lt;state&gt;/);
   assert.match(html, /\/assets\/site\.css/);
+});
+
+test("the dashboard is linked from the site only when it's on", async (t) => {
+  const off = await start(t);
+  assert.doesNotMatch(await (await fetch(off.url + "/")).text(), /href="\/dashboard"/);
+  const on = await start(t, { data: { dashboardUrl: "/dashboard" } });
+  const html = await (await fetch(on.url + "/")).text();
+  assert.match(html, /<a class="btn " href="\/dashboard"><svg/, "in the top bar, opened in the same tab");
+  assert.match(html, /Open the dashboard/);
+  assert.match(html, /web dashboard/);
+});
+
+test("after connecting GitHub from the dashboard, the page links back to it", async (t) => {
+  const { url } = await start(t, {
+    server: {
+      githubSetupPath: "/github/setup",
+      brand: { botName: "GitHub Releases", avatarUrl: null },
+      onGitHubSetup: async () => ({ ok: true, message: "Connected acme to Test.", link: { href: "/dashboard/servers/111111111111111111", label: "Back to the dashboard" } }),
+    },
+  });
+  const html = await (await fetch(url + "/github/setup?state=x")).text();
+  assert.match(html, /href="\/dashboard\/servers\/111111111111111111"/);
+  assert.match(html, /Back to the dashboard/);
+  assert.doesNotMatch(html, /close this tab/);
 });
 
 test("markdown keeps only safe links and escapes everything", () => {

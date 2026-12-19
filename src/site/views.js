@@ -2,7 +2,7 @@
 // message pages. Everything shown is escaped with esc(). Nothing private.
 const { esc } = require("./markdown");
 
-const ASSET_VERSION = "2";
+const ASSET_VERSION = "3";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -30,6 +30,13 @@ const ICONS = {
   chevron: '<path d="m9 6 6 6-6 6"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+  login: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H3"/>',
+  logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 16l4-4-4-4M20 12H9"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  hash: '<path d="M5 9h15M4 15h15M10 3 8 21M16 3l-2 18"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 
 function icon(name) {
@@ -103,6 +110,7 @@ function nav(data, { home = false } = {}) {
     </nav>
     <div class="topbar-actions">
       ${linkButton("Source", data.sourceUrl, { kind: "ghost hide-sm", iconName: "code" })}
+      ${linkButton("Dashboard", data.dashboardUrl, { kind: "", iconName: "settings", external: false })}
       ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary", iconName: "plus" })}
     </div>
   </div>
@@ -233,7 +241,7 @@ function homePage(data, now = Date.now()) {
     ["Is it free?", `Yes. ${esc(data.botName)} is free and open source${data.sourceUrl ? `, and you can <a href="${esc(data.sourceUrl)}" rel="noreferrer" target="_blank">read the code or host it yourself</a>` : ""}.`],
     ["How quickly are things posted?", `The bot checks every repository every ${minutes} minute${minutes === 1 ? "" : "s"}, so a new release shows up within about ${minutes} minute${minutes === 1 ? "" : "s"}.`],
     ["Can it watch private repositories?", "Yes. A server manager runs <code>/github connect</code> and installs a read-only GitHub App on only the repositories they choose. Other servers can never see them."],
-    ["Who can set it up?", "People with the Manage Server permission. Anyone can use <code>/latest</code> to look up a repository's newest release; only they see the answer."],
+    ["Who can set it up?", `People with the Manage Server permission, with slash commands${data.dashboardUrl ? ` or the <a href="${esc(data.dashboardUrl)}">web dashboard</a> (sign in with Discord)` : ""}. Anyone can use <code>/latest</code> to look up a repository's newest release; only they see the answer.`],
     ["Will it ping everyone?", "No. It only pings a role if you pick one for a watch, and never @everyone or @here."],
     ["What does it store?", 'Only what it needs: channel and role IDs, the repositories you watch and their settings, and what it already announced. It doesn\'t read your messages. See the <a href="/privacy">Privacy Policy</a>.'],
     ["Does it send other messages?", "Very rarely, news about the bot itself, such as new features. Server managers choose where these go, or turn them off, with <code>/channel updates</code>."],
@@ -247,7 +255,7 @@ function homePage(data, now = Date.now()) {
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships. Releases, deployments, commits, issues, pull requests and more.</p>
       <div class="cta">
         ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
-        <a class="btn lg" href="#how"><span>See how it works</span></a>
+        ${data.dashboardUrl ? linkButton("Open the dashboard", data.dashboardUrl, { kind: "lg", iconName: "settings", external: false }) : '<a class="btn lg" href="#how"><span>See how it works</span></a>'}
       </div>
       <ul class="ticks">
         <li>${icon("check")}Free</li>
@@ -279,8 +287,8 @@ function homePage(data, now = Date.now()) {
     <div class="section-head"><p class="eyebrow">How it works</p><h2>Three steps, about a minute</h2></div>
     <ol class="steps">
       <li><span class="step-num">1</span><h3>Add the bot</h3><p>Invite ${esc(data.botName)} to your server. It only asks for what posting needs.</p>${linkButton("Add to Discord", data.inviteUrl, { kind: "primary sm", iconName: "plus" })}</li>
-      <li><span class="step-num">2</span><h3>Pick a channel</h3><p>Choose where announcements go.</p><code class="cmd">/channel set <b>#releases</b></code></li>
-      <li><span class="step-num">3</span><h3>Watch a repository</h3><p>Pick what to announce: releases, commits, deployments and more.</p><code class="cmd">/repo add <b>owner/repo</b></code></li>
+      <li><span class="step-num">2</span><h3>Pick a channel</h3><p>Choose where announcements go${data.dashboardUrl ? ", in Discord or on the dashboard" : ""}.</p><code class="cmd">/channel set <b>#releases</b></code></li>
+      <li><span class="step-num">3</span><h3>Watch a repository</h3><p>Pick what to announce: releases, commits, deployments and more.</p>${data.dashboardUrl ? linkButton("Open the dashboard", data.dashboardUrl, { kind: "sm", iconName: "settings", external: false }) : '<code class="cmd">/repo add <b>owner/repo</b></code>'}</li>
     </ol>
   </div>
 </section>
@@ -345,7 +353,7 @@ function documentPage(doc, data, path) {
 }
 
 /** A small page with one message, such as the result of /github connect. */
-function messagePage(title, message, { ok = true, botName = "GitHub Releases", avatarUrl = null } = {}) {
+function messagePage(title, message, { ok = true, botName = "GitHub Releases", avatarUrl = null, link = null } = {}) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -360,7 +368,9 @@ function messagePage(title, message, { ok = true, botName = "GitHub Releases", a
   <span class="message-icon ${ok ? "ok" : "bad"}">${icon(ok ? "check" : "alert")}</span>
   <h1>${esc(title)}</h1>
   <p>${esc(message)}</p>
-  <p class="muted small">${ok ? "You can close this tab and go back to Discord." : "Go back to Discord and try again."}</p>
+  ${link
+    ? `<p class="message-actions"><a class="btn primary" href="${esc(link.href)}">${icon("back")}<span>${esc(link.label)}</span></a></p>`
+    : `<p class="muted small">${ok ? "You can close this tab and go back to Discord." : "Go back to Discord and try again."}</p>`}
   <div class="message-foot">${avatar(avatarUrl, botName, "sm")}<span>${esc(botName)}</span></div>
 </main>
 </body>
@@ -372,4 +382,4 @@ function notFoundPage(data) {
   return page({ title: `Page not found · ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
-module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, ASSET_VERSION };
+module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, icon, avatar, footer, ASSET_VERSION };

@@ -5,10 +5,11 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Features
 
 - `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
+- A web dashboard where server managers sign in with Discord and do the same from the browser: add repositories, change every watch setting, and choose the channel, bot updates and GitHub connection.
 - Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, **commits** on a branch, new **issues**, merged **pull requests**, and **star milestones** (sent by DM). A repository can have several watches, each with its own settings.
 - Per-watch options: skip pre-releases, ping a role, post to a different channel or by DM, filters (tag patterns like `v*`, issue/PR labels, skip bots and `[skip ci]`/`chore:` commits, releases only with files), a discussion thread under each announcement, a daily or weekly digest instead of one post per item, and a custom colour, title and notes length.
 - When a release's notes or files change within a week of being announced, the announcement is edited to match.
-- The bot's owner can send occasional updates (a normal message or an embed) to every server: to the server owners' DMs or to each announcement channel, with `/broadcast` or from the dashboard. Servers choose where they get them, or turn them off, with `/channel updates`.
+- The bot's owner can send occasional updates (a normal message or an embed) to every server: to the server owners' DMs or to each announcement channel, with `/broadcast` or from the admin dashboard. Servers choose where they get them, or turn them off, with `/channel updates`.
 - `/latest` lets anyone see a repository's latest release with download buttons, visible only to them.
 - `/github connect` lets each server connect its own GitHub (through a GitHub App), so it can watch its own private repositories without access to anyone else's.
 - `/channel set` and `/channel show` configure the server's default announcement destination. In Announcement channels, posts are published automatically to following servers.
@@ -29,7 +30,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (the public website, see below; on by default when the host gives a port, set to `false` to turn off), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (the public website, see below; on by default when the host gives a port, set to `false` to turn off), `DISCORD_CLIENT_SECRET` (the dashboard for server managers at `/dashboard`, see below), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh
@@ -80,7 +81,7 @@ Configuration commands require the Discord **Manage Server** permission. Reposit
 Set `BOT_OWNER_IDS` to your Discord user ID (the application's owner is always allowed) and `OWNER_GUILD_ID` to your own server's ID. Then:
 
 - **In Discord:** `/broadcast send_to:… style:…` in your server opens a form for the title, message (several lines, Markdown), colour and image. You get a preview and buttons to send a test to yourself, send it, or cancel. Nobody else can see the command.
-- **On the dashboard:** open **Updates**, write the message (the preview shows roughly how it looks in Discord), send a test, then tick "I'm sure" and send.
+- **On the admin dashboard:** open **Updates**, write the message (the preview shows roughly how it looks in Discord), send a test, then tick "I'm sure" and send.
 
 Each server gets one copy; a person who owns several servers gets one DM. When a server has no announcement channel, its owner gets a DM instead. Messages are sent about one per second, never ping anyone, and end with a note on how to turn them off. Use this rarely: mass DMs that people didn't ask for can get a bot flagged by Discord.
 
@@ -90,11 +91,31 @@ When the host gives the bot a web port, it serves a small website (turn it off w
 
 - `/`: what the bot does, live numbers (servers, repositories, announcements this week, uptime), a chart of the last 14 days, features, setup steps, commands and a FAQ, with an "Add to Discord" button. It never shows server names, repositories or IDs.
 - `/terms` and `/privacy`: `TERMS.md` and `PRIVACY.md` as web pages. Use these as the Terms of Service and Privacy Policy links in the Discord Developer Portal and on bot lists.
-- `/robots.txt` keeps search engines out of `/admin`.
+- `/robots.txt` keeps search engines out of `/admin` and `/dashboard`.
 
 Set `PUBLIC_URL` to the site's address (for example `https://your-bot.apps.bot-hosting.cloud`) so links shared on Discord and elsewhere point there.
 
-## Dashboard
+## Dashboard for server managers
+
+At `/dashboard`, anyone with the **Manage Server** permission signs in with Discord and sets the bot up for their servers from the browser:
+
+- **Your servers:** the servers you can manage. Servers without the bot get an "Add" button that invites it straight to that server.
+- **A server:** its watched repositories, an "Add a repository" form (pick several kinds at once, a channel, a ping role, branch, environment and pre-releases), the announcement channel, where bot updates go, and its GitHub connection (connect, change or disconnect).
+- **A watch:** every `/repo settings` option: channel, ping role, DM, thread, branch or environment, filter, pre-releases, files only, skip bots, digest, notes, colour and title. Or remove it.
+
+It uses the same checks as the slash commands. Before showing or changing a server, the bot asks Discord itself whether you have Manage Server there (Discord's server list alone isn't trusted), and asks again for every change. You can only pick channels you can see and post in, and roles you're allowed to ping. Forms only work from the dashboard itself.
+
+To turn it on:
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), open your application → **OAuth2**:
+   - Under **Redirects**, add `PUBLIC_URL/dashboard/callback`, for example `https://your-bot.apps.bot-hosting.cloud/dashboard/callback`.
+   - Copy the **Client Secret** (reset it if you can't see it).
+2. Set `DISCORD_CLIENT_SECRET` to that secret, and `PUBLIC_URL` to the bot's web address.
+3. Restart the bot. The site's top bar then shows a **Dashboard** button.
+
+Sign-ins ask only for the `identify` and `guilds` scopes (your username, avatar and server list). Sessions are kept in memory, so people sign in again after the bot restarts; signing out revokes the Discord token.
+
+## Admin dashboard
 
 Set `DASHBOARD_PASSWORD` (at least 16 random characters) and open `/admin` on the bot's web address, for example `https://your-bot.apps.bot-hosting.cloud/admin`. Sign in with the password; the session lasts 7 days on that browser, and 10 wrong passwords lock that address out for 15 minutes.
 

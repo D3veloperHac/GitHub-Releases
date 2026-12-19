@@ -103,6 +103,9 @@ module.exports = {
   publicPage: process.env.PUBLIC_PAGE?.trim().toLowerCase() !== "false"
     && Boolean(process.env.WEB_PORT?.trim() || process.env.SERVER_PORT?.trim()),
   dashboardPassword: process.env.DASHBOARD_PASSWORD?.trim() || null,
+  // The application's OAuth2 client secret (Developer Portal → OAuth2). With
+  // PUBLIC_URL, turns on the dashboard where server managers sign in with Discord.
+  discordClientSecret: process.env.DISCORD_CLIENT_SECRET?.trim() || null,
   webPort: positiveInteger("WEB_PORT", positiveInteger("VOTE_WEBHOOK_PORT", Number(process.env.SERVER_PORT) || 3000, 1, 65535), 1, 65535),
   voteChannelId: process.env.VOTE_CHANNEL_ID?.trim() || null,
   databasePath: process.env.DATABASE_PATH?.trim() || "./data/releases.db",

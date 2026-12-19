@@ -283,6 +283,13 @@ function createDashboardSource({
             detail: (config.dashboardPassword?.length ?? 0) >= 16 ? "Long enough" : "Short. Use at least 16 random characters",
           },
           {
+            label: "Dashboard for server managers (DISCORD_CLIENT_SECRET)",
+            state: config.discordClientSecret && config.githubApp?.publicUrl ? "ok" : config.discordClientSecret ? "warn" : "off",
+            detail: config.discordClientSecret && config.githubApp?.publicUrl
+              ? "Sign in with Discord at /dashboard"
+              : config.discordClientSecret ? "Set PUBLIC_URL to turn it on" : "Off: set DISCORD_CLIENT_SECRET and PUBLIC_URL",
+          },
+          {
             label: "Public page",
             state: config.publicPage ? "ok" : "off",
             detail: config.publicPage ? "Shown at /" : "Off",
