@@ -40,8 +40,8 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   const html = await response.text();
   assert.match(html, /<meta name="description" content="Announces &lt;releases&gt;\.">/);
   assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
-  assert.match(html, /<strong>1,234<\/strong> servers follow <strong>30<\/strong> repositories/);
-  assert.match(html, /<strong>57<\/strong> announcements this week/);
+  assert.match(html, /<strong data-count>1,234<\/strong> servers follow <strong data-count>30<\/strong> repositories/);
+  assert.match(html, /<strong data-count>57<\/strong> announcements this week/);
   assert.match(html, /Online, checked 1 min ago/);
   assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
   assert.match(html, /Watch a &lt;repository&gt;/);
@@ -51,7 +51,7 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
 
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/, "nothing inline, which the policy would block");
 
-  for (const [path, type] of [["/assets/site.js", /javascript/], ["/assets/onest.woff2", /font\/woff2/]]) {
+  for (const [path, type] of [["/assets/site.js", /javascript/], ["/assets/motion.js", /javascript/], ["/assets/onest.woff2", /font\/woff2/]]) {
     const asset = await fetch(url + path);
     assert.equal(asset.status, 200, path);
     assert.match(asset.headers.get("content-type"), type);

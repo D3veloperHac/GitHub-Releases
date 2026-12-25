@@ -309,6 +309,7 @@ async function main() {
           clientId: config.discordClientId,
         }),
         brand: () => ({
+          verified,
           botName: readyClient.user.username,
           avatarUrl,
           inviteUrl: inviteUrl(config.discordClientId),

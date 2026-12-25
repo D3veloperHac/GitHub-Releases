@@ -1,10 +1,11 @@
 // HTML for the user dashboard at /dashboard. Everything shown is escaped with
 // esc(); notices may use **bold** and `code`, which are added after escaping.
 const { esc } = require("../site/markdown");
-const { icon, avatar, footer, ASSET_VERSION: SITE_VERSION } = require("../site/views");
+const { icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION: SITE_VERSION } = require("../site/views");
+const { POSTS, REPO } = require("../site/posts");
 const { WATCH_TYPES, WATCH_LABELS, WATCH_DESCRIPTIONS } = require("../commands");
 
-const ASSET_VERSION = "2";
+const ASSET_VERSION = "3";
 
 const KIND_NAMES = {
   releases: "Releases",
@@ -37,11 +38,13 @@ function rich(text) {
 }
 
 function serverIcon(server, className = "") {
+  // The same name on the next page makes the browser move the icon there.
+  const shared = `style="view-transition-name:server-${esc(server.id)}"`;
   if (server.iconUrl) {
-    return `<img class="server-icon ${className}" src="${esc(server.iconUrl)}" alt="" width="48" height="48">`;
+    return `<img ${shared} class="server-icon ${className}" src="${esc(server.iconUrl)}" alt="" width="48" height="48">`;
   }
   const initials = String(server.name ?? "?").split(/\s+/).filter(Boolean).slice(0, 3).map((word) => [...word][0]).join("");
-  return `<span class="server-icon initials ${className}" aria-hidden="true">${esc(initials || "?")}</span>`;
+  return `<span ${shared} class="server-icon initials ${className}" aria-hidden="true">${esc(initials || "?")}</span>`;
 }
 
 function userAvatarUrl(user) {
@@ -77,8 +80,10 @@ function layout(ctx, { title, body, bodyClass = "" }) {
 <title>${esc(title)}</title>
 <meta name="theme-color" content="#0c0e13">
 ${brand.avatarUrl ? `<link rel="icon" href="${esc(brand.avatarUrl)}">` : ""}
+<link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css?v=${SITE_VERSION}">
 <link rel="stylesheet" href="/dashboard/assets/panel.css?v=${ASSET_VERSION}">
+<script type="module" src="/dashboard/assets/panel.js?v=${ASSET_VERSION}"></script>
 </head>
 <body class="dash ${bodyClass}">
 <header class="topbar">
@@ -104,7 +109,6 @@ function signInPage(ctx, { next = null, error = null } = {}) {
 <section class="signin">
   <div class="signin-card">
     ${avatar(brand.avatarUrl, brand.botName, "xl")}
-    <p class="eyebrow">Dashboard</p>
     <h1>Set up ${esc(brand.botName)} from your browser</h1>
     <p class="lead">Choose channels, add repositories and change every setting for the servers you manage.</p>
     ${notice(error ? { ok: false, text: error } : ctx.notice)}
@@ -117,7 +121,7 @@ function signInPage(ctx, { next = null, error = null } = {}) {
     <p class="muted small">See the <a href="/privacy">Privacy Policy</a>.</p>
   </div>
 </section>`;
-  return layout(ctx, { title: `Dashboard · ${brand.botName}`, body });
+  return layout(ctx, { title: `Dashboard | ${brand.botName}`, body });
 }
 
 function serverCard(server) {
@@ -129,11 +133,11 @@ function serverCard(server) {
     </div>`;
   }
   const summary = server.watches
-    ? `${plural(server.repositories, "repository", "repositories")} · ${plural(server.watches, "watch", "watches")}`
+    ? `${plural(server.repositories, "repository", "repositories")}, ${plural(server.watches, "watch", "watches")}`
     : "Nothing watched yet";
   return `<a class="server-card" href="/dashboard/servers/${esc(server.id)}">
     ${serverIcon(server)}
-    <div class="server-text"><strong>${esc(server.name)}</strong><span>${esc(summary)}${server.failing ? ` · <em class="bad-text">${esc(plural(server.failing, "error"))}</em>` : ""}</span></div>
+    <div class="server-text"><strong>${esc(server.name)}</strong><span>${esc(summary)}${server.failing ? `, <em class="bad-text">${esc(plural(server.failing, "error"))}</em>` : ""}</span></div>
     ${icon("chevron")}
   </a>`;
 }
@@ -163,7 +167,7 @@ function serversPage(servers, ctx) {
     ${invite.length ? `<h2 class="group-title">Add the bot <span>${invite.length}</span></h2><p class="muted small group-hint">After adding it, come back and press Refresh.</p><div class="server-grid">${invite.map(serverCard).join("")}</div>` : ""}
   </div>
 </section>`;
-  return layout(ctx, { title: `Your servers · ${ctx.brand.botName}`, body });
+  return layout(ctx, { title: `Your servers | ${ctx.brand.botName}`, body });
 }
 
 function channelLabel(channel) {
@@ -229,10 +233,10 @@ function watchRow(server, watch, serverChannel) {
   for (const flag of watch.flags) chips.push(chip(flag, { kind: "soft" }));
   if (watch.color) chips.push(`<span class="chip soft"><i class="swatch" style="background:${esc(watch.color)}"></i>${esc(watch.color)}</span>`);
   return `<li class="watch-row k-${esc(watch.watch)}">
-    <span class="kind-icon">${icon(watch.watch)}</span>
+    <span class="kind-icon" style="view-transition-name:watch-${esc(watch.id)}">${icon(watch.watch)}</span>
     <div class="watch-info">
       <div class="watch-head">
-        <div class="watch-title"><strong>${esc(KIND_NAMES[watch.watch] ?? watch.name)}</strong>${watch.target ? `<span class="muted">· ${esc(watch.target)}</span>` : ""}</div>
+        <div class="watch-title"><strong>${esc(KIND_NAMES[watch.watch] ?? watch.name)}</strong>${watch.target ? `<span class="muted">${esc(watch.target)}</span>` : ""}</div>
         <a class="btn sm" href="/dashboard/servers/${esc(server.id)}/watches/${esc(watch.id)}">${icon("settings")}<span>Edit</span></a>
       </div>
       <div class="chips">${chips.join("")}</div>
@@ -256,9 +260,11 @@ function addForm(server, ctx) {
       <span class="tick">${icon("check")}</span>
     </label>`).join("");
   const serverChannel = server.channel ? `Server channel (${channelLabel(server.channel)})` : "Server channel (not set yet)";
-  return `<form class="panel add-form" id="add" method="post" action="/dashboard/servers/${esc(server.id)}/watches">
+  const open = ctx.draft || !server.repositories.length;
+  return `<details class="panel add" id="add"${open ? " open" : ""}>
+    <summary><span class="add-icon">${icon("plus")}</span><span><strong>Add a repository</strong><small>Choose what to announce and where</small></span></summary>
+    <form class="add-form" method="post" action="/dashboard/servers/${esc(server.id)}/watches">
     ${csrfField(ctx)}
-    <div class="panel-head"><h2>Add a repository</h2></div>
     ${ctx.draft ? notice(ctx.notice) : ""}
     <label class="field">
       <span class="label">Repository</span>
@@ -293,7 +299,7 @@ function addForm(server, ctx) {
       <p class="muted small">Only new activity is announced, not what's already there.</p>
       <button class="btn primary" type="submit">${icon("plus")}<span>Add repository</span></button>
     </div>
-  </form>`;
+  </form></details>`;
 }
 
 const UPDATE_LABELS = [
@@ -310,7 +316,7 @@ function serverPage(server, ctx) {
         <div class="repo-head">${repositoryLink(group.repository)}<span class="muted small">${esc(plural(group.watches.length, "watch", "watches"))}</span></div>
         <ul class="watch-rows">${group.watches.map((watch) => watchRow(server, watch, server.channel)).join("")}</ul>
       </div>`).join("")
-    : `<div class="empty small-empty">${icon("releases")}<h3>Nothing watched yet</h3><p class="muted">Add a repository below to start announcing its releases.</p></div>`;
+    : `<div class="empty small-empty">${icon("releases")}<h3>Nothing watched yet</h3><p class="muted">Add a repository above to start announcing its releases.</p></div>`;
   const pills = [
     `<span class="pill">${esc(plural(server.counts.repositories, "repository", "repositories"))}</span>`,
     `<span class="pill">${esc(plural(server.counts.watches, "watch", "watches"))}</span>`,
@@ -350,14 +356,14 @@ function serverPage(server, ctx) {
     <div class="dash-main">
       ${ctx.draft ? "" : notice(ctx.notice)}
       ${server.botMissing ? notice({ ok: false, text: "The bot's own member couldn't be loaded, so channel checks may be off. Try again in a moment." }) : ""}
+      ${addForm(server, ctx)}
       <div class="panel" id="watches">
-        <div class="panel-head"><h2>Watched repositories</h2><a class="btn sm ghost" href="#add">${icon("plus")}<span>Add</span></a></div>
+        <div class="panel-head"><h2>Watched repositories</h2></div>
         ${watches}
       </div>
-      ${addForm(server, ctx)}
     </div>
     <aside class="dash-side">
-      <form class="panel side-panel" method="post" action="/dashboard/servers/${esc(server.id)}/channel">
+      <form class="panel side-panel" data-track method="post" action="/dashboard/servers/${esc(server.id)}/channel">
         ${csrfField(ctx)}
         <h3>Announcement channel</h3>
         <p class="muted small">Where announcements are posted, unless a watch has its own channel.</p>
@@ -365,7 +371,7 @@ function serverPage(server, ctx) {
         <select name="channel" aria-label="Announcement channel" required>${channelOptions(server.channels, server.channel?.id ?? "", { blankLabel: server.channel ? null : "Choose a channel", current: server.channel })}</select>
         <div class="side-actions"><button class="btn sm primary" type="submit">Save</button></div>
       </form>
-      <form class="panel side-panel" method="post" action="/dashboard/servers/${esc(server.id)}/updates">
+      <form class="panel side-panel" data-track method="post" action="/dashboard/servers/${esc(server.id)}/updates">
         ${csrfField(ctx)}
         <h3>Bot updates</h3>
         <p class="muted small">Rare news about the bot itself, such as new features. Repository announcements aren't affected.</p>
@@ -380,7 +386,7 @@ function serverPage(server, ctx) {
     </aside>
   </div>
 </section>`;
-  return layout(ctx, { title: `${server.name} · Dashboard`, body });
+  return layout(ctx, { title: `${server.name} | Dashboard`, body });
 }
 
 function toggle(name, label, hint, checked) {
@@ -389,6 +395,33 @@ function toggle(name, label, hint, checked) {
 
 function select(name, label, options, selected, hint = null) {
   return `<label class="field"><span class="label">${esc(label)}</span><select name="${name}">${options.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>${hint ? `<small class="hint">${hint}</small>` : ""}</label>`;
+}
+
+/** An example post with this watch's settings. panel.js keeps it up to date while they're changed. */
+function watchPreview(data, brand) {
+  const { subscription: sub, described, applies } = data;
+  const kind = described.watch;
+  const [, name] = sub.repository.split("/");
+  const example = { repo: sub.repository, version: "v2.4.0", name: `${name} 2.4` };
+  const usual = POSTS[kind].title.replace(REPO, () => sub.repository);
+  const title = applies.title && sub.title
+    ? sub.title.replace(/\{(repo|version|name)\}/g, (_, key) => example[key])
+    : usual;
+  const fold = (on, open, html) => `<div class="fold${open ? " open" : ""}" data-on="${on}"><div>${html}</div></div>`;
+  const shown = applies.notes ? sub.notes || "full" : "full";
+  const notes = kind === "releases" ? foldingNotes(shown) : POSTS[kind].notes ? `<div class="dc-notes">${POSTS[kind].notes}</div>` : "";
+  const channel = sub.dm ? "Direct message" : channelLabel(described.channel ?? data.serverChannel) ?? "No channel yet";
+  const post = discordPost(brand, kind, {
+    ping: fold("ping", sub.ping_role_id && !sub.dm, `<div class="discord-text"><span class="mention">${esc(described.role?.name ? `@${described.role.name}` : "@role")}</span></div>`),
+    title: `<span data-title data-usual="${esc(usual)}" data-example="${esc(JSON.stringify(example))}">${esc(title)}</span>`,
+    notes: notes && fold("notes", shown !== "hidden", notes),
+    extra: fold("thread", sub.threads && !sub.dm, '<div class="dc-thread"><strong>Thread</strong><span>4 messages</span></div>'),
+  }).replace(`<div class="dc-sub">${REPO}</div>`, () => `<div class="dc-sub">${esc(sub.repository)}</div>`);
+  return `<figure class="preview" aria-label="Example announcement"${described.color && kind !== "stars" ? ` style="--color:${esc(described.color)}"` : ""} data-kind="${esc(kind)}">
+        <div class="discord-bar"><span data-channel>${esc(channel)}</span></div>
+        ${post}
+        <figcaption>${sub.digest ? `Sent as one ${esc(sub.digest)} summary.` : "Example post with your settings."}</figcaption>
+      </figure>`;
 }
 
 /** One watch's settings, like /repo settings. */
@@ -426,17 +459,17 @@ function watchPage(data, ctx, now = Date.now()) {
   <div class="wrap">
     <a class="back" href="/dashboard/servers/${esc(server.id)}">${icon("back")}${esc(server.name)}</a>
     <div class="server-title k-${esc(sub.watch)}">
-      <span class="kind-icon lg">${icon(sub.watch)}</span>
+      <span class="kind-icon lg" style="view-transition-name:watch-${esc(sub.id)}">${icon(sub.watch)}</span>
       <div><h1>${esc(KIND_NAMES[sub.watch] ?? described.name)}</h1><p class="muted">for ${repositoryLink(sub.repository)}</p></div>
     </div>
     ${siblings}
   </div>
 </section>
 <section class="dash-body">
-  <div class="wrap dash-grid">
+  <div class="wrap dash-grid watch-grid">
     <div class="dash-main">
       ${notice(ctx.notice)}
-      <form class="panel settings-form" method="post" action="/dashboard/servers/${esc(server.id)}/watches/${esc(sub.id)}">
+      <form class="panel settings-form" data-track method="post" action="/dashboard/servers/${esc(server.id)}/watches/${esc(sub.id)}">
         ${csrfField(ctx)}
         <div class="form-section">
           <h2>Where it's posted</h2>
@@ -462,9 +495,11 @@ function watchPage(data, ctx, now = Date.now()) {
           <a class="btn ghost" href="/dashboard/servers/${esc(server.id)}">Cancel</a>
           <button class="btn primary" type="submit">${icon("check")}<span>Save changes</span></button>
         </div>
+        <div class="save-bar" hidden><span role="status">Unsaved changes</span><button class="btn ghost sm" type="reset">Reset</button><button class="btn primary sm" type="submit">${icon("check")}<span>Save changes</span></button></div>
       </form>
     </div>
     <aside class="dash-side">
+      ${watchPreview(data, ctx.brand)}
       <div class="panel side-panel">
         <h3>Status</h3>
         ${status}
@@ -483,7 +518,7 @@ function watchPage(data, ctx, now = Date.now()) {
     </aside>
   </div>
 </section>`;
-  return layout(ctx, { title: `${KIND_NAMES[sub.watch] ?? described.name} for ${sub.repository} · Dashboard`, body });
+  return layout(ctx, { title: `${KIND_NAMES[sub.watch] ?? described.name} for ${sub.repository} | Dashboard`, body });
 }
 
 /** A problem page: no access, not found, Discord unreachable. */
@@ -494,7 +529,7 @@ function errorPage(ctx, { title, message, status = 400 }) {
     <p class="muted">${rich(message)}</p>
     <a class="btn primary" href="/dashboard">${icon("back")}<span>Your servers</span></a>
   </div></section>`;
-  return layout(ctx, { title: `${title} · Dashboard`, body });
+  return layout(ctx, { title: `${title} | Dashboard`, body });
 }
 
 module.exports = { signInPage, serversPage, serverPage, watchPage, errorPage, rich, userAvatarUrl, ASSET_VERSION };

@@ -1,4 +1,9 @@
 // Motion for the public site. Everything also works without this file.
+import { animate, inView, spring, stagger } from "./motion.js?v=15.0.3";
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const soft = { type: spring, bounce: 0.18, duration: 0.8 };
+
 const topbar = document.querySelector(".topbar");
 const onScroll = () => topbar?.classList.toggle("scrolled", window.scrollY > 12);
 addEventListener("scroll", onScroll, { passive: true });
@@ -13,30 +18,79 @@ const sections = new IntersectionObserver((entries) => {
 }, { rootMargin: "-45% 0px -54% 0px" });
 document.querySelectorAll("main section[id]").forEach((section) => sections.observe(section));
 
+// Parts come in as they're reached. Anything already on screen is left alone, so nothing flickers.
+function reveal(selector, items, from, gap = 0.07) {
+  for (const group of document.querySelectorAll(selector)) {
+    if (still || group.getBoundingClientRect().top < innerHeight) continue;
+    const parts = items ? [...group.querySelectorAll(items)] : [group];
+    for (const part of parts) part.style.opacity = 0;
+    inView(group, () => {
+      for (const part of parts) part.style.opacity = "";
+      animate(parts, { opacity: [0, 1], transform: [from, "none"] }, { ...soft, delay: stagger(gap) });
+    }, { margin: "0px 0px -12% 0px" });
+  }
+}
+reveal(".bars", ".bar", "scaleY(0)", 0.035);
+reveal(".kind-list", "label", "translateX(-24px)", 0.045);
+reveal(".kind-posts", null, "translateY(48px) scale(0.96)");
+reveal(".options", ".option", "translateX(-24px)", 0.05);
+reveal(".custom > .discord", null, "translateY(48px) scale(0.96)");
+reveal(".extras", ":scope > div", "translateY(24px)");
+reveal(".steps", "li", "translateY(36px)", 0.12);
+reveal(".commands", "li", "translateY(14px)", 0.03);
+reveal(".final", ":scope > *", "translateY(28px)", 0.09);
+
+// The numbers count up the first time they're seen.
+for (const number of still ? [] : document.querySelectorAll("[data-count]")) {
+  const text = number.textContent;
+  const target = Number(text.replaceAll(",", ""));
+  if (!target) continue;
+  inView(number, () => {
+    number.style.minWidth = `${number.offsetWidth}px`;
+    const start = performance.now();
+    const step = (time) => {
+      const progress = Math.min(1, Math.max(0, time - start) / 1100);
+      number.textContent = progress === 1 ? text : Math.round(target * (1 - (1 - progress) ** 4)).toLocaleString("en-US");
+      if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+// One highlight glides between the kinds of post.
+const kinds = document.querySelector(".kind-list");
+if (kinds) {
+  const glider = document.createElement("span");
+  glider.className = "glider";
+  kinds.prepend(glider);
+  const move = (smooth) => {
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = kinds.querySelector("label:has(:checked)");
+    const place = { transform: `translate(${offsetLeft}px, ${offsetTop}px)`, width: `${offsetWidth}px`, height: `${offsetHeight}px` };
+    animate(glider, place, smooth && !still ? { type: spring, bounce: 0.22, duration: 0.55 } : { duration: 0 });
+  };
+  kinds.addEventListener("change", () => move(true));
+  new ResizeObserver(() => move(false)).observe(kinds);
+}
+
 // The live channel at the top: a new post arrives every few seconds.
 const feed = document.querySelector(".feed");
 if (feed) {
   const list = feed.querySelector(".feed-list");
   const waiting = [...feed.querySelector("template").content.children];
   const button = feed.querySelector(".feed-toggle");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const spring = "linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1)";
-  let playing = !reduced.matches;
+  let playing = !still;
   let visible = false;
   let timer = null;
 
   function arrive() {
     const post = waiting.shift();
     list.append(post);
-    const height = post.offsetHeight;
     // Posts already there slide up to make room, then the new one lands.
-    for (const row of list.children) {
-      if (row !== post) {
-        row.animate([{ transform: `translateY(${height}px)` }, { transform: "none" }], { duration: 620, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-      }
+    const older = [...list.children].slice(0, -1);
+    if (!still) {
+      animate(older, { transform: [`translateY(${post.offsetHeight}px)`, "none"] }, { type: spring, bounce: 0.12, duration: 0.75 });
+      animate(post, { opacity: [0, 1], transform: ["translateY(40px) scale(0.94)", "none"] }, { type: spring, bounce: 0.25, duration: 0.75, delay: 0.1 });
     }
-    post.querySelector(".post").animate([{ opacity: 0, transform: "translateY(18px) scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: 180, fill: "backwards", easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-    post.querySelector(".node").animate([{ transform: "scale(0)" }, { transform: "none" }], { duration: 900, delay: 60, fill: "backwards", easing: spring });
     if (list.children.length > 5) {
       waiting.push(list.firstElementChild);
       list.firstElementChild.remove();

@@ -28,6 +28,7 @@ const HTML_HEADERS = {
   "Referrer-Policy": "same-origin",
   "Content-Security-Policy": [
     "default-src 'none'",
+    "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' https://cdn.discordapp.com data:",
@@ -105,7 +106,10 @@ function safeNext(value) {
  */
 function createPanel({ oauth, service, brand, publicUrl, log = console }) {
   const publicHost = new URL(publicUrl).host;
-  const css = fs.readFileSync(path.join(__dirname, "assets", "panel.css"));
+  const assets = {
+    "/dashboard/assets/panel.css": { type: "text/css; charset=utf-8", body: fs.readFileSync(path.join(__dirname, "assets", "panel.css")) },
+    "/dashboard/assets/panel.js": { type: "text/javascript; charset=utf-8", body: fs.readFileSync(path.join(__dirname, "assets", "panel.js")) },
+  };
   const sessions = new Map(); // token → session
   const pending = new Map(); // sign-in state → { expires, next, consent }
   const signins = new Map(); // address → recent sign-in times
@@ -211,9 +215,10 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
       response.end();
     };
 
-    if (pathname === "/dashboard/assets/panel.css") {
-      response.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=86400" });
-      response.end(request.method === "HEAD" ? undefined : css);
+    const asset = assets[pathname];
+    if (asset) {
+      response.writeHead(200, { "Content-Type": asset.type, "Cache-Control": "public, max-age=86400" });
+      response.end(request.method === "HEAD" ? undefined : asset.body);
       return;
     }
     if (!["GET", "HEAD", "POST"].includes(request.method)) {

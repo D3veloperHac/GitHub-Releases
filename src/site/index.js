@@ -27,6 +27,7 @@ const readAsset = (name) => fs.readFileSync(path.join(__dirname, "assets", name)
 const ASSETS = {
   "/assets/site.css": { type: "text/css; charset=utf-8", body: readAsset("site.css") },
   "/assets/site.js": { type: "text/javascript; charset=utf-8", body: readAsset("site.js") },
+  "/assets/motion.js": { type: "text/javascript; charset=utf-8", body: readAsset("motion.js") },
   "/assets/onest.woff2": { type: "font/woff2", body: readAsset("onest.woff2") },
 };
 

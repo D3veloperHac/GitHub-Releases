@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "4";
+const ASSET_VERSION = "5";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -173,9 +173,9 @@ function discordPost(data, kind, { ping = "", title = "", notes = "", extra = ""
   </div>`;
 }
 
-/** The channel in the hero. Its commit line runs on down the page. */
+/** The channel in the hero, where example posts arrive one by one. */
 function liveFeed(data) {
-  const row = (kind) => `<li class="k-${kind}"><span class="node"></span>${discordPost(data, kind)}</li>`;
+  const row = (kind) => `<li class="k-${kind}">${discordPost(data, kind)}</li>`;
   return `<figure class="feed" aria-label="Example announcements in a Discord channel">
   <div class="feed-window">
     <div class="discord-bar">${icon("hash")}project-updates<button class="feed-toggle" type="button" aria-label="Pause the example" hidden>${icon("pause")}${icon("play")}</button></div>
@@ -204,6 +204,9 @@ function kindPicker(data) {
   </div>`;
 }
 
+/** Release notes that can shrink to their first lines. `open` is the part to show: "full" or "short". */
+const foldingNotes = (open = null) => `<div class="dc-notes"><strong>What's new</strong><ul><li>Starts twice as fast on every platform</li></ul><div class="fold${open === "full" ? " open" : ""}" data-on="full"><div><ul><li>New <code>launch --watch</code> flag</li><li>Fixed config files on Windows</li></ul></div></div><div class="fold${open === "short" ? " open" : ""}" data-on="short"><div class="dc-sub">…see the full notes on GitHub</div></div></div>`;
+
 const OPTIONS = [
   ["ping", "Ping a role", "Only a role you choose, never @everyone.", true],
   ["thread", "Open a thread", "A place to talk about each announcement.", true],
@@ -217,7 +220,7 @@ function customizer(data) {
   const preview = discordPost(data, "releases", {
     ping: '<div class="fold" data-on="ping"><div><div class="discord-text"><span class="mention">@Release pings</span></div></div></div>',
     title: '<span class="title-default">acme/launchpad v2.4.0</span><span class="title-own">Launchpad 2.4 is out!</span>',
-    notes: `<div class="dc-notes"><strong>What's new</strong><ul><li>Starts twice as fast on every platform</li></ul><div class="fold" data-on="full"><div><ul><li>New <code>launch --watch</code> flag</li><li>Fixed config files on Windows</li></ul></div></div><div class="fold" data-on="short"><div class="dc-sub">…see the full notes on GitHub</div></div></div>`,
+    notes: foldingNotes(),
     extra: '<div class="fold" data-on="thread"><div><div class="dc-thread"><strong>acme/launchpad v2.4.0</strong><span>4 messages</span><p>The new watch flag is great</p></div></div></div>',
   });
   return `<div class="custom">
@@ -259,7 +262,7 @@ function activityChart(days) {
   </div>`;
 }
 
-const counted = (value, one, many) => `<strong>${num(value)}</strong> ${Number(value) === 1 ? one : many}`;
+const counted = (value, one, many) => `<strong data-count>${num(value)}</strong> ${Number(value) === 1 ? one : many}`;
 
 function homePage(data, now = Date.now()) {
   const minutes = Math.max(1, Math.round((data.pollIntervalMs ?? 300_000) / 60000));
@@ -284,7 +287,7 @@ function homePage(data, now = Date.now()) {
   <div class="wrap hero-grid">
     <div class="hero-copy">
       <div class="badges">${status}${data.verified ? `<span class="pill">${icon("shield")}Verified Discord app</span>` : ""}</div>
-      <h1>GitHub releases, posted in your Discord.</h1>
+      <h1>${"GitHub releases, posted in your Discord.".split(" ").map((word, index) => `<span style="--i:${index}">${word}</span>`).join(" ")}</h1>
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">
         ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
@@ -293,11 +296,10 @@ function homePage(data, now = Date.now()) {
       <p class="hero-note">Free, set up in a minute, and you don't need a GitHub account.</p>
     </div>
     ${liveFeed(data)}
-    <span class="join" aria-hidden="true"></span>
   </div>
 </section>
 
-<div class="wrap trail">
+<div class="wrap sections">
   <section class="live">
     <h2 class="tally">${counted(data.servers, "server follows", "servers follow")} ${counted(data.repositories, "repository", "repositories")}, with ${counted(data.announcements7d, "announcement", "announcements")} this week.</h2>
     ${chart}
@@ -409,4 +411,4 @@ function notFoundPage(data) {
   return page({ title: `Page not found | ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
-module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, icon, avatar, footer, ASSET_VERSION };
+module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };

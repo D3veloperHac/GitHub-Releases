@@ -401,6 +401,10 @@ test("watch settings: saved like /repo settings, only for this server's watches"
   assert.equal(store.getSubscriptionById(mine.id).color, 0x5865f2);
   await session.post(`/dashboard/servers/${GUILD}/watches/${mine.id}`, { channel: RELEASES, title: "bad\u0007title" });
   assert.equal(store.getSubscriptionById(mine.id).title, "{name} is out!");
+  store.updateSubscriptionById(mine.id, { title: "<b>{version}</b>" });
+  const titled = await session.get(`/dashboard/servers/${GUILD}/watches/${mine.id}`);
+  assert.match(titled.headers.get("content-security-policy"), /script-src 'self';/);
+  assert.match(await titled.text(), /&lt;b&gt;v2\.4\.0&lt;\/b&gt;<\/span>/, "the example post shows the custom title, escaped");
 
   // A channel you can't see stays as it is when you save other settings, but can't be chosen.
   store.updateSubscriptionById(mine.id, { channel_id: SECRET });
