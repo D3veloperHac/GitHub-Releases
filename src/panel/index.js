@@ -29,6 +29,7 @@ const HTML_HEADERS = {
   "Content-Security-Policy": [
     "default-src 'none'",
     "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' https://cdn.discordapp.com data:",
     "form-action 'self'",
     "frame-ancestors 'none'",

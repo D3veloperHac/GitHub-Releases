@@ -53,7 +53,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
             "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src https://cdn.discordapp.com; base-uri 'none'; form-action 'none'",
+            "Content-Security-Policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src https://cdn.discordapp.com; base-uri 'none'; form-action 'none'",
           });
           response.end(messagePage(ok ? "GitHub connected" : "Couldn't connect GitHub", message, { ok, ...brand, link }));
         });

@@ -35,19 +35,27 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   const response = await fetch(url + "/");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy"), /default-src 'none'/);
-  assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src/, "no scripts at all");
+  assert.match(response.headers.get("content-security-policy"), /script-src 'self';/, "only the site's own script file");
   assert.equal(response.headers.get("x-frame-options"), "DENY");
   const html = await response.text();
   assert.match(html, /<meta name="description" content="Announces &lt;releases&gt;\.">/);
   assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
-  assert.match(html, /1,234<\/div><div class="stat-label">Servers/);
-  assert.match(html, /57<\/div><div class="stat-label">Announcements this week/);
-  assert.match(html, /Online · checked 1 min ago/);
+  assert.match(html, /<strong>1,234<\/strong> servers follow <strong>30<\/strong> repositories/);
+  assert.match(html, /<strong>57<\/strong> announcements this week/);
+  assert.match(html, /Online, checked 1 min ago/);
   assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
   assert.match(html, /Watch a &lt;repository&gt;/);
   assert.doesNotMatch(html, /Support server/, "no link set");
   assert.match(html, /Announcements, last 14 days/);
   assert.match(html, /every repository every 5 minutes/);
+
+  assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/, "nothing inline, which the policy would block");
+
+  for (const [path, type] of [["/assets/site.js", /javascript/], ["/assets/onest.woff2", /font\/woff2/]]) {
+    const asset = await fetch(url + path);
+    assert.equal(asset.status, 200, path);
+    assert.match(asset.headers.get("content-type"), type);
+  }
 
   await fetch(url + "/");
   assert.equal(calls(), 1, "numbers are reused for 30 seconds");
@@ -55,11 +63,18 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   assert.equal((await fetch(url + "/", { method: "POST" })).status, 405);
 });
 
+test("the verified badge only shows for a verified app", async (t) => {
+  const plain = await (await fetch((await start(t)).url + "/")).text();
+  assert.doesNotMatch(plain, /verified/i);
+  const verified = await (await fetch((await start(t, { data: { verified: true } })).url + "/")).text();
+  assert.match(verified, /Verified Discord app/);
+});
+
 test("home page says when the bot isn't checking, and hides an empty chart", async (t) => {
   const { url } = await start(t, { data: { online: false, lastCheckAt: Date.now() - 3 * 3_600_000, days: [] } });
   const html = await (await fetch(url + "/")).text();
   assert.match(html, /Last check 3 h ago/);
-  assert.doesNotMatch(html, /Online ·/);
+  assert.doesNotMatch(html, /Online,/);
   assert.doesNotMatch(html, /Announcements, last 14 days/);
 });
 

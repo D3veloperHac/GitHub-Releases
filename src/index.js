@@ -6,6 +6,7 @@ const {
   Events,
   ActivityType,
   GatewayIntentBits,
+  UserFlags,
   MessageFlags,
   REST,
 } = require("discord.js");
@@ -291,6 +292,7 @@ async function main() {
         source,
       }) : null;
       const avatarUrl = readyClient.user.displayAvatarURL({ size: 256, extension: "png" });
+      const verified = await readyClient.users.fetch(readyClient.user.id, { force: true }).then((user) => Boolean(user.flags?.has(UserFlags.VerifiedBot)), () => false);
       const voteUrl = config.discordBotListToken || config.voteWebhookSecret ? `https://discordbotlist.com/bots/${readyClient.user.id}/upvote` : null;
       // The dashboard where server managers sign in with Discord and set the bot up.
       const panel = panelEnabled ? createPanel({
@@ -333,6 +335,7 @@ async function main() {
             uptimeMs: summary.uptimeMs,
             days: source.activityByDay(14),
             commands: COMMAND_HELP,
+            verified,
             inviteUrl: inviteUrl(config.discordClientId),
             supportUrl: config.supportServerUrl,
             voteUrl,

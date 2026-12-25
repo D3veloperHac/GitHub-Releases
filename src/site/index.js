@@ -11,7 +11,9 @@ const HTML_HEADERS = {
   "X-Frame-Options": "DENY",
   "Content-Security-Policy": [
     "default-src 'none'",
+    "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' https://cdn.discordapp.com data:",
     "base-uri 'none'",
     "form-action 'none'",
@@ -19,9 +21,13 @@ const HTML_HEADERS = {
   ].join("; "),
 };
 
-// The stylesheet is also used by the GitHub setup page, so it's always served.
+const readAsset = (name) => fs.readFileSync(path.join(__dirname, "assets", name));
+
+// The dashboard and the GitHub setup page use these too, so they're always served.
 const ASSETS = {
-  "/assets/site.css": { type: "text/css; charset=utf-8", body: fs.readFileSync(path.join(__dirname, "assets", "site.css")) },
+  "/assets/site.css": { type: "text/css; charset=utf-8", body: readAsset("site.css") },
+  "/assets/site.js": { type: "text/javascript; charset=utf-8", body: readAsset("site.js") },
+  "/assets/onest.woff2": { type: "font/woff2", body: readAsset("onest.woff2") },
 };
 
 const DOCUMENTS = { "/terms": "TERMS.md", "/privacy": "PRIVACY.md" };
@@ -35,7 +41,7 @@ function readDocument(file) {
   }
 }
 
-/** Serves the site's assets (CSS). Returns true when it handled the request. */
+/** Serves the site's assets (CSS, script and font). Returns true when it handled the request. */
 function serveAsset(request, response, pathname) {
   const asset = ASSETS[pathname];
   if (!asset) return false;

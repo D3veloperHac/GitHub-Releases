@@ -1,8 +1,9 @@
 // HTML for the public site: the home page, Terms and Privacy, and small
 // message pages. Everything shown is escaped with esc(). Nothing private.
 const { esc } = require("./markdown");
+const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "3";
+const ASSET_VERSION = "4";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -36,6 +37,8 @@ const ICONS = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   hash: '<path d="M5 9h15M4 15h15M10 3 8 21M16 3l-2 18"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
+  play: '<path d="M8 5.5v13l10-6.5-10-6.5Z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 
@@ -93,7 +96,9 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ""}<meta property="og:t
 ${canonical ? `<meta property="og:url" content="${esc(canonical)}">\n<link rel="canonical" href="${esc(canonical)}">` : ""}
 ${data.avatarUrl ? `<meta property="og:image" content="${esc(data.avatarUrl)}">\n<link rel="icon" href="${esc(data.avatarUrl)}">` : ""}
 <meta name="twitter:card" content="summary">
+<link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_VERSION}">
+<script type="module" src="/assets/site.js?v=${ASSET_VERSION}"></script>
 </head>`;
 }
 
@@ -146,41 +151,43 @@ ${footer(data)}
 </html>`;
 }
 
-/** A mock Discord message showing what a release announcement looks like. */
-function discordPreview(data) {
-  return `<figure class="discord" aria-label="Example of a release announcement in Discord">
-  <div class="discord-bar"><span class="hash">#</span> releases</div>
-  <div class="discord-msg">
+/** One example announcement as it looks in Discord. `extra` goes under the card. */
+function discordPost(data, kind, { ping = "", title = "", notes = "", extra = "" } = {}) {
+  const post = POSTS[kind];
+  const mention = ping || (post.ping ? `<div class="discord-text"><span class="mention">${post.ping}</span></div>` : "");
+  const body = notes || (post.notes ? `<div class="dc-notes">${post.notes}</div>` : "");
+  return `<div class="post k-${kind}">
     ${avatar(data.avatarUrl, data.botName, "md")}
     <div class="discord-body">
-      <div class="discord-head"><strong>${esc(data.botName)}</strong><span class="app-tag">APP</span><span class="discord-time">Today at 14:02</span></div>
-      <div class="discord-text"><span class="mention">@Release pings</span></div>
-      <div class="discord-card k-releases">
-        <div class="dc-sub">acme/launchpad</div>
-        <div class="dc-title">acme/launchpad v2.4.0</div>
-        <div class="dc-sub">New release · published 2 minutes ago</div>
-        <hr>
-        <div class="dc-notes">
-          <strong>What's new</strong>
-          <ul>
-            <li>Starts twice as fast on every platform</li>
-            <li>New <code>launch --watch</code> flag</li>
-            <li>Fixed config files on Windows</li>
-          </ul>
-        </div>
-        <div class="dc-buttons">
-          <span class="dc-btn">View on GitHub ${icon("external")}</span>
-          <span class="dc-btn">launchpad-linux.tar.gz ${icon("external")}</span>
-          <span class="dc-btn">launchpad-macos.zip ${icon("external")}</span>
-        </div>
+      <div class="discord-head"><strong>${esc(data.botName)}</strong><span class="app-tag">${data.verified ? icon("check") : ""}APP</span><span class="discord-time">14:02</span></div>
+      ${mention}
+      <div class="discord-card">
+        <div class="dc-sub">${REPO}</div>
+        <div class="dc-title">${title || post.title}</div>
+        <div class="dc-sub">${post.sub}</div>
+        ${body}
+        ${post.buttons ? `<div class="dc-buttons">${post.buttons.map((label) => `<span class="dc-btn">${label}${icon("external")}</span>`).join("")}</div>` : ""}
       </div>
+      ${extra}
     </div>
+  </div>`;
+}
+
+/** The channel in the hero. Its commit line runs on down the page. */
+function liveFeed(data) {
+  const row = (kind) => `<li class="k-${kind}"><span class="node"></span>${discordPost(data, kind)}</li>`;
+  return `<figure class="feed" aria-label="Example announcements in a Discord channel">
+  <div class="feed-window">
+    <div class="discord-bar">${icon("hash")}project-updates<button class="feed-toggle" type="button" aria-label="Pause the example" hidden>${icon("pause")}${icon("play")}</button></div>
+    <div class="feed-input">Message #project-updates</div>
   </div>
+  <ol class="feed-list">${["commits", "pulls", "releases"].map(row).join("")}</ol>
+  <template>${["deployments", "stars", "issues", "tags"].map(row).join("")}</template>
 </figure>`;
 }
 
 const WATCHES = [
-  ["releases", "Releases", "Release notes, a pre-release label, and a download button for each file.", ["Release notes", "Pre-releases", "Download buttons", "Edits update the post"]],
+  ["releases", "Releases", "Release notes, a pre-release label, and a download button for each file."],
   ["deployments", "Deployments", "Website and app deploys as they go live, with what changed."],
   ["tags", "Tags", "New tags, with a link to the code and a download of the source."],
   ["commits", "Commits", "New pushes to a branch, grouped in one post, with a compare link."],
@@ -189,15 +196,45 @@ const WATCHES = [
   ["stars", "Star milestones", "A post when the repository reaches 10, 100, 1,000 stars and more."],
 ];
 
+/** Pick a kind, see its post. Plain radio buttons, so it needs no script. */
+function kindPicker(data) {
+  return `<div class="kinds">
+    <fieldset class="kind-list"><legend class="sr-only">Show an example of</legend>${WATCHES.map(([kind, title], index) => `<label class="k-${kind}"><input type="radio" name="kind" value="${kind}"${index === 1 ? " checked" : ""}>${icon(kind)}<span>${esc(title)}</span></label>`).join("")}</fieldset>
+    <div class="kind-posts">${WATCHES.map(([kind, , text]) => `<div class="kind-post" data-kind="${kind}"><p>${esc(text)}</p><div class="discord">${discordPost(data, kind)}</div></div>`).join("")}</div>
+  </div>`;
+}
+
+const OPTIONS = [
+  ["ping", "Ping a role", "Only a role you choose, never @everyone.", true],
+  ["thread", "Open a thread", "A place to talk about each announcement.", true],
+  ["title", "Use your own title", "With the repository, version or release name in it.", false],
+  ["short", "Shorten the notes", "The first lines, with a link to the rest.", false],
+];
+const SWATCHES = [["Green", "#3fb950"], ["Blurple", "#6b78ff"], ["Pink", "#e26aa8"], ["Orange", "#f0883e"], ["Teal", "#2dbfa9"]];
+
+/** Settings that change the example post next to them, also without a script. */
+function customizer(data) {
+  const preview = discordPost(data, "releases", {
+    ping: '<div class="fold" data-on="ping"><div><div class="discord-text"><span class="mention">@Release pings</span></div></div></div>',
+    title: '<span class="title-default">acme/launchpad v2.4.0</span><span class="title-own">Launchpad 2.4 is out!</span>',
+    notes: `<div class="dc-notes"><strong>What's new</strong><ul><li>Starts twice as fast on every platform</li></ul><div class="fold" data-on="full"><div><ul><li>New <code>launch --watch</code> flag</li><li>Fixed config files on Windows</li></ul></div></div><div class="fold" data-on="short"><div class="dc-sub">…see the full notes on GitHub</div></div></div>`,
+    extra: '<div class="fold" data-on="thread"><div><div class="dc-thread"><strong>acme/launchpad v2.4.0</strong><span>4 messages</span><p>The new watch flag is great</p></div></div></div>',
+  });
+  return `<div class="custom">
+    <div class="options">
+      ${OPTIONS.map(([id, title, text, on]) => `<label class="option"><span><strong>${esc(title)}</strong><small>${esc(text)}</small></span><input class="switch" type="checkbox" name="${id}"${on ? " checked" : ""}></label>`).join("")}
+      <fieldset class="option swatches"><legend><strong>Colour</strong></legend>${SWATCHES.map(([name, colour], index) => `<input type="radio" name="colour" value="${name.toLowerCase()}" aria-label="${name}" style="--c:${colour}"${index === 0 ? " checked" : ""}>`).join("")}</fieldset>
+    </div>
+    <div class="discord">${preview}</div>
+  </div>`;
+}
+
 const EXTRAS = [
-  ["ping", "Role pings", "Ping a role of your choice, never @everyone by surprise."],
-  ["filter", "Filters", "Only tags that match a pattern, issues with certain labels, no bot commits, or only releases with files."],
-  ["thread", "Threads", "Open a thread on each announcement to talk about it."],
-  ["dm", "Direct messages", "Send a watch to your DMs instead of a channel."],
-  ["digest", "Daily or weekly digests", "One summary post instead of many for busy repositories."],
-  ["palette", "Your style", "Your own colour, title, and short or full release notes."],
-  ["refresh", "Stays up to date", "Edited release notes and new files update the post."],
-  ["lock", "Private repositories", "Connect your own GitHub with /github connect, for only the repositories you pick."],
+  ["Filters", "Only tags that match a pattern, issues with certain labels, no bot commits, or only releases with files."],
+  ["Daily or weekly digests", "One summary post instead of many for busy repositories."],
+  ["Direct messages", "Send a watch to your DMs instead of a channel."],
+  ["Posts stay up to date", "Edited release notes and new files update the post that's already there."],
+  ["Private repositories", "Connect your own GitHub, for only the repositories you pick."],
 ];
 
 const CHART_KINDS = ["releases", "deployments", "tags", "commits", "issues", "pulls", "stars", "digest"];
@@ -213,34 +250,30 @@ function activityChart(days) {
     const tooltip = `${label}: ${day.total} announcement${day.total === 1 ? "" : "s"}`;
     const segments = kinds.map((kind) => `<i class="k-${kind}" style="flex:${day.counts[kind]} 1 0"></i>`).join("");
     const show = (days.length - 1 - index) % 3 === 0;
-    return `<div class="bar-col" title="${esc(tooltip)}"><div class="bar" style="height:${((day.total / max) * 100).toFixed(1)}%">${segments}</div>${show ? `<span>${esc(label)}</span>` : ""}</div>`;
+    return `<div class="bar-col" data-tip="${esc(tooltip)}" style="--i:${index}"><div class="bar" style="height:${((day.total / max) * 100).toFixed(1)}%">${segments}</div>${show ? `<span>${esc(label)}</span>` : ""}</div>`;
   }).join("");
   const used = CHART_KINDS.filter((kind) => days.some((day) => day.counts[kind]));
-  return `<div class="panel chart-panel">
-    <div class="panel-head"><h3>Announcements, last 14 days</h3><span class="muted">${num(total)} in total</span></div>
+  return `<div class="chart">
     <div class="bars" role="img" aria-label="${num(total)} announcements in the last 14 days">${columns}</div>
-    <div class="legend">${used.map((kind) => `<span class="k-${kind}"><i></i>${esc(KIND_LABELS[kind])}</span>`).join("")}</div>
+    <div class="legend"><strong>Announcements, last 14 days</strong>${used.map((kind) => `<span class="k-${kind}"><i></i>${esc(KIND_LABELS[kind])}</span>`).join("")}</div>
   </div>`;
 }
+
+const counted = (value, one, many) => `<strong>${num(value)}</strong> ${Number(value) === 1 ? one : many}`;
 
 function homePage(data, now = Date.now()) {
   const minutes = Math.max(1, Math.round((data.pollIntervalMs ?? 300_000) / 60000));
   const online = Boolean(data.online) && Boolean(data.lastCheckAt) && now - data.lastCheckAt < 3 * (data.pollIntervalMs ?? 300_000);
   const status = online
-    ? `<span class="pill ok"><span class="dot"></span>Online · checked ${esc(ago(data.lastCheckAt, now))}</span>`
+    ? `<span class="pill ok"><span class="dot"></span>Online, checked ${esc(ago(data.lastCheckAt, now))}</span>`
     : `<span class="pill warn"><span class="dot"></span>${data.lastCheckAt ? `Last check ${esc(ago(data.lastCheckAt, now))}` : "Starting up"}</span>`;
-  const stats = [
-    ["Servers", num(data.servers)],
-    ["Repositories watched", num(data.repositories)],
-    ["Announcements this week", num(data.announcements7d)],
-    ["Uptime", esc(duration(data.uptimeMs))],
-  ];
   const chart = activityChart(data.days ?? []);
   const commands = (data.commands ?? []).map(([name, description]) => `<li><code>/${esc(name)}</code><span>${esc(description)}</span></li>`).join("");
   const faq = [
     ["Is it free?", `Yes. ${esc(data.botName)} is free and open source${data.sourceUrl ? `, and you can <a href="${esc(data.sourceUrl)}" rel="noreferrer" target="_blank">read the code or host it yourself</a>` : ""}.`],
     ["How quickly are things posted?", `The bot checks every repository every ${minutes} minute${minutes === 1 ? "" : "s"}, so a new release shows up within about ${minutes} minute${minutes === 1 ? "" : "s"}.`],
     ["Can it watch private repositories?", "Yes. A server manager runs <code>/github connect</code> and installs a read-only GitHub App on only the repositories they choose. Other servers can never see them."],
+    ...(data.verified ? [["Is it a verified app?", "Yes. Discord has verified it, which is what the check mark next to its name in Discord means."]] : []),
     ["Who can set it up?", `People with the Manage Server permission, with slash commands${data.dashboardUrl ? ` or the <a href="${esc(data.dashboardUrl)}">web dashboard</a> (sign in with Discord)` : ""}. Anyone can use <code>/latest</code> to look up a repository's newest release; only they see the answer.`],
     ["Will it ping everyone?", "No. It only pings a role if you pick one for a watch, and never @everyone or @here."],
     ["What does it store?", 'Only what it needs: channel and role IDs, the repositories you watch and their settings, and what it already announced. It doesn\'t read your messages. See the <a href="/privacy">Privacy Policy</a>.'],
@@ -250,73 +283,67 @@ function homePage(data, now = Date.now()) {
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      ${status}
+      <div class="badges">${status}${data.verified ? `<span class="pill">${icon("shield")}Verified Discord app</span>` : ""}</div>
       <h1>GitHub releases, posted in your Discord.</h1>
-      <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships. Releases, deployments, commits, issues, pull requests and more.</p>
+      <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">
         ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
         ${data.dashboardUrl ? linkButton("Open the dashboard", data.dashboardUrl, { kind: "lg", iconName: "settings", external: false }) : '<a class="btn lg" href="#how"><span>See how it works</span></a>'}
       </div>
-      <ul class="ticks">
-        <li>${icon("check")}Free</li>
-        <li>${icon("check")}Set up in a minute</li>
-        <li>${icon("check")}No GitHub account needed</li>
-      </ul>
+      <p class="hero-note">Free, set up in a minute, and you don't need a GitHub account.</p>
     </div>
-    ${discordPreview(data)}
+    ${liveFeed(data)}
+    <span class="join" aria-hidden="true"></span>
   </div>
 </section>
 
-<section class="live">
-  <div class="wrap">
-    <div class="stats">${stats.map(([label, value]) => `<div class="stat"><div class="stat-value">${value}</div><div class="stat-label">${esc(label)}</div></div>`).join("")}</div>
+<div class="wrap trail">
+  <section class="live">
+    <h2 class="tally">${counted(data.servers, "server follows", "servers follow")} ${counted(data.repositories, "repository", "repositories")}, with ${counted(data.announcements7d, "announcement", "announcements")} this week.</h2>
     ${chart}
-  </div>
-</section>
+    <p class="muted small">Live numbers from the bot, which has been up for ${esc(duration(data.uptimeMs))}.</p>
+  </section>
 
-<section class="section" id="features">
-  <div class="wrap">
-    <div class="section-head"><p class="eyebrow">Features</p><h2>Everything a repository does</h2><p class="muted">Pick one or several for each repository. Each kind gets its own clear post.</p></div>
-    <div class="watch-grid">${WATCHES.map(([kind, title, text, tags]) => `<div class="watch k-${kind}"><span class="watch-icon">${icon(kind)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${tags ? `<div class="watch-tags">${tags.map((tag) => `<span>${esc(tag)}</span>`).join("")}</div>` : ""}</div>`).join("")}</div>
-    <div class="extras">${EXTRAS.map(([iconName, title, text]) => `<div class="extra">${icon(iconName)}<div><h3>${esc(title)}</h3><p>${esc(text)}</p></div></div>`).join("")}</div>
-  </div>
-</section>
+  <section id="features">
+    <div class="section-head"><h2>Follow the parts you care about</h2><p>Pick one or several for each repository. Each gets its own clear post.</p></div>
+    ${kindPicker(data)}
+  </section>
 
-<section class="section alt" id="how">
-  <div class="wrap">
-    <div class="section-head"><p class="eyebrow">How it works</p><h2>Three steps, about a minute</h2></div>
+  <section id="settings">
+    <div class="section-head"><h2>Make the post yours</h2><p>Every watch has its own settings. Try a few on this one.</p></div>
+    ${customizer(data)}
+    <dl class="extras">${EXTRAS.map(([title, text]) => `<div><dt>${esc(title)}</dt><dd>${esc(text)}</dd></div>`).join("")}</dl>
+  </section>
+
+  <section id="how">
+    <div class="section-head"><h2>Three steps, about a minute</h2></div>
     <ol class="steps">
-      <li><span class="step-num">1</span><h3>Add the bot</h3><p>Invite ${esc(data.botName)} to your server. It only asks for what posting needs.</p>${linkButton("Add to Discord", data.inviteUrl, { kind: "primary sm", iconName: "plus" })}</li>
-      <li><span class="step-num">2</span><h3>Pick a channel</h3><p>Choose where announcements go${data.dashboardUrl ? ", in Discord or on the dashboard" : ""}.</p><code class="cmd">/channel set <b>#releases</b></code></li>
-      <li><span class="step-num">3</span><h3>Watch a repository</h3><p>Pick what to announce: releases, commits, deployments and more.</p>${data.dashboardUrl ? linkButton("Open the dashboard", data.dashboardUrl, { kind: "sm", iconName: "settings", external: false }) : '<code class="cmd">/repo add <b>owner/repo</b></code>'}</li>
+      <li><h3>Add the bot</h3><p>Invite ${esc(data.botName)} to your server. It only asks for what posting needs.</p>${linkButton("Add to Discord", data.inviteUrl, { kind: "primary sm", iconName: "plus" })}</li>
+      <li><h3>Pick a channel</h3><p>Choose where announcements go${data.dashboardUrl ? ", in Discord or on the dashboard" : ""}.</p><code class="cmd">/channel set <b>#releases</b></code></li>
+      <li><h3>Watch a repository</h3><p>Pick what to announce: releases, commits, deployments and more.</p><code class="cmd">/repo add <b>owner/repo</b></code></li>
     </ol>
-  </div>
-</section>
+  </section>
 
-<section class="section" id="commands">
-  <div class="wrap">
-    <div class="section-head"><p class="eyebrow">Commands</p><h2>Slash commands</h2><p class="muted">Setup commands are only shown to people who can manage the server.</p></div>
+  <section id="commands">
+    <div class="section-head"><h2>Commands</h2><p>Setup commands are only shown to people who can manage the server.</p></div>
     <ul class="commands">${commands}</ul>
-  </div>
-</section>
+  </section>
 
-<section class="section alt" id="faq">
-  <div class="wrap narrow">
-    <div class="section-head"><p class="eyebrow">FAQ</p><h2>Questions</h2></div>
-    <div class="faq">${faq.map(([question, answer]) => `<details><summary>${esc(question)}${icon("chevron")}</summary><p>${answer}</p></details>`).join("")}</div>
-  </div>
-</section>
+  <section id="faq">
+    <div class="section-head"><h2>Questions</h2></div>
+    <div class="faq">${faq.map(([question, answer]) => `<details name="faq"><summary>${esc(question)}${icon("plus")}</summary><p>${answer}</p></details>`).join("")}</div>
+  </section>
 
-<section class="final">
-  <div class="wrap final-inner">
-    <div><h2>Ready for your next release?</h2><p class="muted">Add ${esc(data.botName)} and never post a changelog by hand again.</p></div>
+  <section class="final">
+    <h2>Ready for your next release?</h2>
+    <p>Add ${esc(data.botName)} and never post a changelog by hand again.</p>
     <div class="cta">
       ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
       ${linkButton("Support server", data.supportUrl, { kind: "lg", iconName: "chat" })}
       ${linkButton("Vote", data.voteUrl, { kind: "lg", iconName: "heart" })}
     </div>
-  </div>
-</section>`;
+  </section>
+</div>`;
   return page({
     title: `${data.botName}: GitHub releases in Discord`,
     description: data.summary,
@@ -333,7 +360,7 @@ function documentPage(doc, data, path) {
   const updated = /^<p><em>Last updated/.test(first) ? first.replace(/<\/?(p|em)>/g, "") : null;
   const html = updated ? rest.join("\n") : doc.html;
   const toc = doc.headings.length > 2
-    ? `<aside class="toc"><p class="eyebrow">On this page</p><ul>${doc.headings.map((heading) => `<li><a href="#${esc(heading.id)}">${esc(heading.text)}</a></li>`).join("")}</ul></aside>`
+    ? `<aside class="toc"><p class="toc-title">On this page</p><ul>${doc.headings.map((heading) => `<li><a href="#${esc(heading.id)}">${esc(heading.text)}</a></li>`).join("")}</ul></aside>`
     : "";
   const body = `
 <section class="doc-head">
@@ -349,7 +376,7 @@ function documentPage(doc, data, path) {
     <article class="prose">${html}</article>
   </div>
 </section>`;
-  return page({ title: `${doc.title} · ${data.botName}`, description: `${doc.title} for the ${data.botName} Discord bot.`, data, path, body });
+  return page({ title: `${doc.title} | ${data.botName}`, description: `${doc.title} for the ${data.botName} Discord bot.`, data, path, body });
 }
 
 /** A small page with one message, such as the result of /github connect. */
@@ -378,8 +405,8 @@ function messagePage(title, message, { ok = true, botName = "GitHub Releases", a
 }
 
 function notFoundPage(data) {
-  const body = `<section class="not-found"><div class="wrap narrow"><p class="eyebrow">404</p><h1>This page doesn't exist</h1><p class="muted">It may have moved, or the link has a typo.</p><a class="btn primary" href="/">${icon("back")}<span>Back to the home page</span></a></div></section>`;
-  return page({ title: `Page not found · ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
+  const body = `<section class="not-found"><div class="wrap narrow"><h1>This page doesn't exist</h1><p class="muted">It may have moved, or the link has a typo.</p><a class="btn primary" href="/">${icon("back")}<span>Back to the home page</span></a></div></section>`;
+  return page({ title: `Page not found | ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
 module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, icon, avatar, footer, ASSET_VERSION };
