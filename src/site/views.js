@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "5";
+const ASSET_VERSION = "6";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -48,15 +48,6 @@ function icon(name) {
 
 function num(value) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString("en-US") : "–";
-}
-
-function ago(timestamp, now = Date.now()) {
-  if (!timestamp) return "not yet";
-  const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
-  return `${Math.round(seconds / 86400)} d ago`;
 }
 
 function duration(ms) {
@@ -264,12 +255,8 @@ function activityChart(days) {
 
 const counted = (value, one, many) => `<strong data-count>${num(value)}</strong> ${Number(value) === 1 ? one : many}`;
 
-function homePage(data, now = Date.now()) {
+function homePage(data) {
   const minutes = Math.max(1, Math.round((data.pollIntervalMs ?? 300_000) / 60000));
-  const online = Boolean(data.online) && Boolean(data.lastCheckAt) && now - data.lastCheckAt < 3 * (data.pollIntervalMs ?? 300_000);
-  const status = online
-    ? `<span class="pill ok"><span class="dot"></span>Online, checked ${esc(ago(data.lastCheckAt, now))}</span>`
-    : `<span class="pill warn"><span class="dot"></span>${data.lastCheckAt ? `Last check ${esc(ago(data.lastCheckAt, now))}` : "Starting up"}</span>`;
   const chart = activityChart(data.days ?? []);
   const commands = (data.commands ?? []).map(([name, description]) => `<li><code>/${esc(name)}</code><span>${esc(description)}</span></li>`).join("");
   const faq = [
@@ -286,7 +273,6 @@ function homePage(data, now = Date.now()) {
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <div class="badges">${status}${data.verified ? `<span class="pill">${icon("shield")}Verified Discord app</span>` : ""}</div>
       <h1>${"GitHub releases, posted in your Discord.".split(" ").map((word, index) => `<span style="--i:${index}">${word}</span>`).join(" ")}</h1>
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">
@@ -411,4 +397,4 @@ function notFoundPage(data) {
   return page({ title: `Page not found | ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
-module.exports = { homePage, documentPage, messagePage, notFoundPage, ago, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };
+module.exports = { homePage, documentPage, messagePage, notFoundPage, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };

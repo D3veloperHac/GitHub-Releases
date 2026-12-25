@@ -330,8 +330,6 @@ async function main() {
             servers: summary.servers,
             repositories: summary.repositories,
             announcements7d: summary.announcements7d,
-            online: summary.online,
-            lastCheckAt: summary.lastCheckAt,
             pollIntervalMs: summary.pollIntervalMs,
             uptimeMs: summary.uptimeMs,
             days: source.activityByDay(14),

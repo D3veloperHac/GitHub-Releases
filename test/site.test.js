@@ -12,7 +12,7 @@ function publicData(overrides = {}) {
   today.setHours(0, 0, 0, 0);
   return {
     botName: "GitHub Releases", avatarUrl: "https://cdn.discordapp.com/avatars/1/a.png", summary: "Announces <releases>.",
-    servers: 1234, repositories: 30, announcements7d: 57, online: true, lastCheckAt: Date.now() - 60_000, pollIntervalMs: 300_000, uptimeMs: 7_200_000,
+    servers: 1234, repositories: 30, announcements7d: 57, pollIntervalMs: 300_000, uptimeMs: 7_200_000,
     days: Array.from({ length: 14 }, (_, index) => ({ date: today.getTime() - (13 - index) * DAY, total: index % 3, counts: { releases: index % 3 } })),
     commands: [["repo add", "Watch a <repository>"]],
     inviteUrl: "https://discord.com/oauth2/authorize?client_id=1", supportUrl: null, voteUrl: "https://discordbotlist.com/bots/1/upvote",
@@ -42,7 +42,6 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
   assert.match(html, /<strong data-count>1,234<\/strong> servers follow <strong data-count>30<\/strong> repositories/);
   assert.match(html, /<strong data-count>57<\/strong> announcements this week/);
-  assert.match(html, /Online, checked 1 min ago/);
   assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
   assert.match(html, /Watch a &lt;repository&gt;/);
   assert.doesNotMatch(html, /Support server/, "no link set");
@@ -63,18 +62,16 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   assert.equal((await fetch(url + "/", { method: "POST" })).status, 405);
 });
 
-test("the verified badge only shows for a verified app", async (t) => {
+test("the verified check mark only shows for a verified app", async (t) => {
   const plain = await (await fetch((await start(t)).url + "/")).text();
   assert.doesNotMatch(plain, /verified/i);
   const verified = await (await fetch((await start(t, { data: { verified: true } })).url + "/")).text();
-  assert.match(verified, /Verified Discord app/);
+  assert.match(verified, /Is it a verified app\?/);
 });
 
-test("home page says when the bot isn't checking, and hides an empty chart", async (t) => {
-  const { url } = await start(t, { data: { online: false, lastCheckAt: Date.now() - 3 * 3_600_000, days: [] } });
+test("home page hides an empty chart", async (t) => {
+  const { url } = await start(t, { data: { days: [] } });
   const html = await (await fetch(url + "/")).text();
-  assert.match(html, /Last check 3 h ago/);
-  assert.doesNotMatch(html, /Online,/);
   assert.doesNotMatch(html, /Announcements, last 14 days/);
 });
 

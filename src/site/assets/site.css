@@ -87,22 +87,19 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 /* Hero */
 .hero { position: relative; margin-top: -65px; padding: 65px 0 0; background: radial-gradient(760px 480px at 82% 18%, rgba(88, 101, 242, 0.2), transparent 70%); overflow-x: clip; }
 .hero-grid { position: relative; display: grid; grid-template-columns: 46% 49%; justify-content: space-between; align-items: center; padding-top: 56px; padding-bottom: 96px; }
-.hero h1 { font-size: clamp(38px, 5.1vw, 62px); font-weight: 640; line-height: 1.06; letter-spacing: -0.04em; margin: 24px 0 20px; }
+.hero h1 { font-size: clamp(38px, 5.1vw, 62px); font-weight: 640; line-height: 1.06; letter-spacing: -0.04em; margin: 0 0 20px; }
 .lead { font-size: 18px; color: var(--text-2); max-width: 540px; text-wrap: pretty; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .hero-note { margin-top: 20px; color: var(--muted); font-size: 14px; }
 .hero h1 span { display: inline-block; animation: word 0.9s calc(0.05s + var(--i) * 0.06s) var(--spring) backwards; }
 @keyframes word { from { opacity: 0; transform: translateY(0.5em) rotate(3deg); } }
 .hero-copy > :not(h1) { animation: rise 0.8s var(--ease) backwards; }
-.hero-copy > :nth-child(3) { animation-delay: 0.3s; }
-.hero-copy > :nth-child(4) { animation-delay: 0.38s; }
-.hero-copy > :nth-child(5) { animation-delay: 0.46s; }
+.hero-copy > :nth-child(2) { animation-delay: 0.3s; }
+.hero-copy > :nth-child(3) { animation-delay: 0.38s; }
+.hero-copy > :nth-child(4) { animation-delay: 0.46s; }
 @keyframes rise { from { opacity: 0; transform: translateY(20px); } }
 .pill { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; font-weight: 550; border: 1px solid var(--line-2); background: rgba(19, 22, 29, 0.8); color: var(--text-2); }
 .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.pill.ok .dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(63, 185, 80, 0.18); animation: pulse 2.4s infinite; }
-.pill.warn .dot { background: var(--warn); }
-@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(63, 185, 80, 0); } }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
@@ -117,8 +114,6 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 .discord-body { min-width: 0; flex: 1; }
 .discord-head { display: flex; align-items: center; gap: 6px; }
 .discord-head strong { color: #f2f3f5; font-weight: 600; }
-.badges { display: flex; flex-wrap: wrap; gap: 8px; }
-.badges .icon { width: 15px; height: 15px; color: var(--accent); }
 .app-tag { display: inline-flex; align-items: center; gap: 2px; background: #5865f2; color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
 .app-tag .icon { width: 11px; height: 11px; stroke-width: 3.4; }
 .discord-time { color: #949ba4; font-size: 12px; margin-left: 2px; }
