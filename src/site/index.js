@@ -55,9 +55,9 @@ function serveAsset(request, response, pathname) {
 }
 
 /**
- * The public site: the home page at /, the Terms and Privacy pages, a 404
- * page, robots.txt and a favicon. `getData` returns public numbers and links
- * only; it's called at most every 30 seconds.
+ * The public site: the home page at /, the status page, the Terms and Privacy
+ * pages, a 404 page, robots.txt and a favicon. `getData` returns public
+ * numbers and links only; it's called at most every 30 seconds.
  */
 function createSite({ getData, signedIn = () => false, log = console }) {
   const documents = Object.fromEntries(Object.entries(DOCUMENTS).map(([route, file]) => [route, readDocument(file)]).filter(([, doc]) => doc));
@@ -79,7 +79,7 @@ function createSite({ getData, signedIn = () => false, log = console }) {
   return {
     /** Whether this path is one of the site's pages. */
     has(pathname) {
-      return pathname === "/" || pathname === "/install" || pathname === "/robots.txt" || pathname === "/favicon.ico" || Boolean(documents[pathname]);
+      return pathname === "/" || pathname === "/install" || pathname === "/status" || pathname === "/status.json" || pathname === "/robots.txt" || pathname === "/favicon.ico" || Boolean(documents[pathname]);
     },
     async handle(request, response, pathname) {
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -106,6 +106,19 @@ function createSite({ getData, signedIn = () => false, log = console }) {
         if (pathname === "/install") {
           const guildId = new URL(request.url, "http://127.0.0.1").searchParams.get("guild_id");
           return sendHtml(request, response, 200, views.installPage(value, { guildId }));
+        }
+        if (pathname === "/status.json") {
+          const body = JSON.stringify(views.statusReport(value));
+          response.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=30",
+            "X-Content-Type-Options": "nosniff",
+          });
+          response.end(request.method === "HEAD" ? undefined : body);
+          return;
+        }
+        if (pathname === "/status") {
+          return sendHtml(request, response, 200, views.statusPage(value), 30);
         }
         return sendHtml(request, response, 200, views.documentPage(documents[pathname], value, pathname), 600);
       } catch (error) {

@@ -184,6 +184,30 @@ html { -webkit-tap-highlight-color: transparent; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--k); }
 .chart + p { margin-top: 14px; }
+.status-page { padding: 72px 0 96px; }
+.status-page h1 { font-size: clamp(36px, 5vw, 56px); letter-spacing: -0.04em; margin: 0 0 12px; }
+.status-page .lead { margin-bottom: 28px; }
+.status-banner { display: flex; align-items: flex-start; gap: 14px; padding: 18px 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 14px; }
+.status-banner strong { display: block; font-size: 18px; letter-spacing: -0.02em; }
+.status-banner p { margin: 4px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.status-dot { flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 5px rgba(127, 135, 152, 0.16); }
+.status-banner.ok { border-color: rgba(63, 185, 80, 0.35); }
+.status-banner.ok .status-dot { background: var(--ok); box-shadow: 0 0 0 5px rgba(63, 185, 80, 0.16); }
+.status-banner.warn { border-color: rgba(214, 162, 58, 0.4); }
+.status-banner.warn .status-dot { background: var(--warn); box-shadow: 0 0 0 5px rgba(214, 162, 58, 0.16); }
+.status-banner.bad { border-color: rgba(242, 107, 99, 0.4); }
+.status-banner.bad .status-dot { background: var(--bad); box-shadow: 0 0 0 5px rgba(242, 107, 99, 0.16); }
+.status-list { display: flex; flex-direction: column; gap: 10px; }
+.status-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.status-row h2 { margin: 0; font-size: 16px; font-weight: 620; letter-spacing: -0.01em; }
+.status-row p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--text-2); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.status-pill .icon { width: 14px; height: 14px; }
+.status-pill.ok { color: #8fdc9c; border-color: rgba(63, 185, 80, 0.35); }
+.status-pill.warn { color: #f1c56a; border-color: rgba(214, 162, 58, 0.4); }
+.status-pill.bad { color: #f8a8a3; border-color: rgba(242, 107, 99, 0.4); }
+.status-meta { margin-top: 18px; color: var(--muted); font-size: 13.5px; }
+.status-meta a { color: var(--text-2); }
 .chart-empty { padding: 28px 22px; border: 1px dashed var(--line-2); border-radius: 16px; background: rgba(19, 22, 29, 0.55); }
 .chart-empty strong { display: block; margin-bottom: 4px; }
 .commands li span, .extras dd, .tally, .dc-title, .chart-empty { overflow-wrap: anywhere; }

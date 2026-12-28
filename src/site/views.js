@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "13";
+const ASSET_VERSION = "14";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -96,7 +96,7 @@ ${data.avatarUrl ? `<meta property="og:image" content="${esc(data.avatarUrl)}">\
 
 function sectionLinks(home) {
   const anchor = (id) => (home ? `#${id}` : `/#${id}`);
-  return `<a href="${anchor("features")}">Features</a><a href="${anchor("how")}">How it works</a><a href="${anchor("commands")}">Commands</a><a href="${anchor("faq")}">FAQ</a>`;
+  return `<a href="${anchor("features")}">Features</a><a href="${anchor("how")}">How it works</a><a href="${anchor("commands")}">Commands</a><a href="${anchor("faq")}">FAQ</a><a href="/status">Status</a>`;
 }
 
 function addButton(data, { direct = false, kind = "primary", label = null } = {}) {
@@ -136,6 +136,7 @@ function footer(data) {
     data.supportUrl ? `<a href="${esc(data.supportUrl)}" rel="noreferrer" target="_blank">Support server</a>` : "",
     data.voteUrl ? `<a href="${esc(data.voteUrl)}" rel="noreferrer" target="_blank">Vote</a>` : "",
     data.sourceUrl ? `<a href="${esc(data.sourceUrl)}" rel="noreferrer" target="_blank">Source code</a>` : "",
+    `<a href="/status">Status</a>`,
     `<a href="/terms">Terms</a>`,
     `<a href="/privacy">Privacy</a>`,
   ].filter(Boolean).join("");
@@ -480,9 +481,172 @@ function messagePage(title, message, { ok = true, botName = "GitHub Releases", a
 </html>`;
 }
 
+function relative(timestamp, now) {
+  const minutes = Math.round(Math.abs(timestamp - now) / 60000);
+  const past = timestamp <= now;
+  if (minutes < 1) return past ? "just now" : "in under a minute";
+  if (minutes < 60) return past ? `${minutes} min ago` : `in ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return past ? `${hours} h ago` : `in ${hours} h`;
+  const days = Math.round(hours / 24);
+  return past ? `${days} d ago` : `in ${days} d`;
+}
+
+function plural(count, one, many) {
+  return `${num(count)} ${Number(count) === 1 ? one : many}`;
+}
+
+/** Public status. Null readings stay unknown, so "not checked yet" is not "zero failures". */
+function describeStatus(data, now = Date.now()) {
+  const s = data?.status;
+  if (!s) {
+    return {
+      state: "unknown",
+      title: "Status isn't available yet",
+      detail: "This page couldn't read the bot just now. Nothing you did caused it.",
+      updatedLabel: "just now",
+      components: [],
+    };
+  }
+  const interval = Number(s.pollIntervalMs) > 0 ? Number(s.pollIntervalMs) : 300000;
+  const checksLate = s.lastCheckAt != null && !s.checking && now - s.lastCheckAt > interval * 3;
+  const halfFailing = s.watches > 0 && s.failing != null && s.failing * 2 > s.watches;
+  const someFailing = s.watches > 0 && s.failing > 0;
+
+  let state = "ok";
+  let title = "All systems operational";
+  let detail = "Discord is connected and GitHub checks are running.";
+  if (s.online === false) {
+    state = "bad";
+    title = "The bot is offline";
+    detail = "It isn't connected to Discord, so nothing can be posted. That's on our side.";
+  } else if (checksLate) {
+    state = "warn";
+    title = "Checks are behind";
+    detail = "Discord is up, but a GitHub check is later than it should be.";
+  } else if (halfFailing) {
+    state = "warn";
+    title = "A lot of watches are failing";
+    detail = "Discord is up. Many watches hit an error on the last check, so some posts may be missing.";
+  } else if (s.lastCheckAt == null) {
+    state = "ok";
+    title = "Starting up";
+    detail = "Discord is connected. The first GitHub check hasn't finished yet.";
+  } else if (someFailing) {
+    state = "warn";
+    title = "Some watches need a look";
+    detail = "Discord is up and checks are running. A few watches reported an error; the rest are posting.";
+  }
+
+  const discord = s.online === false
+    ? { state: "bad", label: "Offline", detail: "Not connected to Discord, so announcements are paused. That's on our side. They resume when the connection comes back." }
+    : s.online
+      ? { state: "ok", label: "Connected", detail: `${s.ping == null ? "Connected" : `Connected, ${num(s.ping)} ms to Discord`}. Up for ${duration(s.uptimeMs)}.` }
+      : { state: "unknown", label: "Unknown", detail: "No reading yet. This is not the same as being offline." };
+
+  let checks;
+  if (s.checking) {
+    checks = { state: "ok", label: "Checking", detail: "A check is running now." };
+  } else if (s.lastCheckAt == null) {
+    checks = { state: "unknown", label: "Waiting", detail: "No check has finished yet. The first one runs shortly after the bot starts." };
+  } else {
+    const next = s.nextCheckAt > now ? ` Next one ${relative(s.nextCheckAt, now)}.` : checksLate ? " The next one is late." : "";
+    checks = {
+      state: checksLate ? "warn" : "ok",
+      label: checksLate ? "Behind" : "On time",
+      detail: `Last finished ${relative(s.lastCheckAt, now)}. Checks run about every ${duration(interval)}.${next}`,
+    };
+  }
+
+  const webhooks = !s.webhooks
+    ? { state: "off", label: "Off", detail: "Instant delivery is off. Posts still go out on the regular check. This is a setting, not an outage." }
+    : s.lastWebhookAt
+      ? { state: "ok", label: "On", detail: `GitHub can wake the bot immediately. The last one arrived ${relative(s.lastWebhookAt, now)}.` }
+      : { state: "ok", label: "On", detail: "GitHub can wake the bot immediately. None have arrived since this process started." };
+
+  let watches;
+  if (s.watches == null) {
+    watches = { state: "unknown", label: "Unknown", detail: "The watch count isn't available yet." };
+  } else if (s.watches === 0) {
+    watches = { state: "off", label: "None yet", detail: "No repositories are being watched yet. Add one with /repo add and it will show up here." };
+  } else if (s.failing == null) {
+    watches = { state: "unknown", label: plural(s.watches, "watch", "watches"), detail: `${plural(s.watches, "repository is", "repositories are")} watched. The error count isn't available.` };
+  } else if (s.failing === 0) {
+    watches = { state: "ok", label: "Clear", detail: `All ${plural(s.watches, "watch", "watches")} checked without an error.` };
+  } else {
+    watches = {
+      state: "warn",
+      label: plural(s.failing, "error", "errors"),
+      detail: `${plural(s.failing, "watch", "watches")} of ${num(s.watches)} reported an error on the last check. The others are still posting. The cause is that watch or GitHub, not the whole bot.`,
+    };
+  }
+
+  const announcements = s.announcements24h == null
+    ? { state: "unknown", label: "Unknown", detail: "Today's announcement count isn't available." }
+    : {
+      state: "ok",
+      label: num(s.announcements24h),
+      detail: Number(s.announcements24h) === 0
+        ? `No announcements in the last 24 hours.${s.announcements7d == null ? "" : ` ${plural(s.announcements7d, "announcement", "announcements")} in the last 7 days.`}`
+        : `${plural(s.announcements24h, "announcement", "announcements")} in the last 24 hours${s.announcements7d == null ? "." : `, ${num(s.announcements7d)} in the last 7 days.`}`,
+    };
+
+  return {
+    state,
+    title,
+    detail,
+    updatedLabel: "just now",
+    components: [
+      { name: "Discord", ...discord },
+      { name: "GitHub checks", ...checks },
+      { name: "Instant delivery", ...webhooks },
+      { name: "Watches", ...watches },
+      { name: "Announcements", ...announcements },
+    ],
+  };
+}
+
+function statusReport(data, now = Date.now()) {
+  const view = describeStatus(data, now);
+  const status = view.state === "bad" ? "down" : view.state === "warn" ? "degraded" : view.state === "unknown" ? "unknown" : "operational";
+  return {
+    status,
+    summary: view.title,
+    updatedAt: new Date(now).toISOString(),
+    components: view.components.map(({ name, state: component, label, detail }) => ({ name, status: component, label, detail })),
+  };
+}
+
+function statusPage(data) {
+  const view = describeStatus(data);
+  const rows = view.components.map((component) => `<article class="status-row">
+    <h2>${esc(component.name)}</h2>
+    <span class="status-pill ${esc(component.state)}">${icon(component.state === "ok" ? "check" : component.state === "bad" || component.state === "warn" ? "alert" : "refresh")}<span>${esc(component.label)}</span></span>
+    <p>${esc(component.detail)}</p>
+  </article>`).join("");
+  const empty = `<div class="chart-empty"><strong>No readings yet</strong><p>Status shows up here once the bot can be read. This is not the same as everything being down.</p></div>`;
+  const body = `<section class="status-page"><div class="wrap narrow">
+    <h1>Status</h1>
+    <p class="lead">Whether ${esc(data.botName)} can reach Discord and GitHub right now.</p>
+    <div class="status-banner ${esc(view.state)}" role="status">
+      <span class="status-dot" aria-hidden="true"></span>
+      <div><strong>${esc(view.title)}</strong><p>${esc(view.detail)}</p></div>
+    </div>
+    ${rows ? `<div class="status-list">${rows}</div>` : empty}
+    <p class="status-meta">Updated ${esc(view.updatedLabel)}. <a href="/status.json">Status as JSON</a></p>
+  </div></section>`;
+  return page({
+    title: `Status | ${data.botName}`,
+    description: `${view.title}. Live status for the ${data.botName} Discord bot.`,
+    data,
+    path: "/status",
+    body,
+  });
+}
+
 function notFoundPage(data) {
   const body = `<section class="not-found"><div class="wrap narrow"><h1>This page doesn't exist</h1><p class="muted">It may have moved, or the link has a typo.</p><a class="btn primary" href="/">${icon("back")}<span>Back to the home page</span></a></div></section>`;
   return page({ title: `Page not found | ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
-module.exports = { homePage, installPage, documentPage, messagePage, notFoundPage, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };
+module.exports = { homePage, installPage, documentPage, messagePage, notFoundPage, statusPage, statusReport, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };

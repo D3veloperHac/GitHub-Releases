@@ -19,7 +19,7 @@ function sameSecret(given, expected) {
 
 /**
  * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
- *  - /, /terms, /privacy  the public site (src/site), unless turned off
+ *  - /, /status, /terms, /privacy  the public site (src/site), unless turned off
  *  - /dashboard           the dashboard for server managers (src/panel), when Discord sign-in is set up
  *  - /admin               the admin dashboard (src/dashboard), when a password is set
  *  - /github/setup        where GitHub sends people after /github connect

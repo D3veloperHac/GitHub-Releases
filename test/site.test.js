@@ -196,3 +196,59 @@ test("markdown keeps only safe links and escapes everything", () => {
   assert.match(html, /<td>&lt;2&gt;<\/td>/);
   assert.match(html, /<li>item continued<\/li>/);
 });
+
+test("the status page explains each state and the JSON stays public", async (t) => {
+  const unknown = await start(t);
+  const missing = await fetch(unknown.url + "/status");
+  assert.equal(missing.status, 200);
+  const missingHtml = await missing.text();
+  assert.match(missingHtml, /isn&#39;t available yet/);
+  assert.match(missingHtml, /No readings yet/);
+  assert.match(missingHtml, /href="\/status"/);
+
+  const healthy = {
+    online: true, ping: 42, uptimeMs: 3 * 60 * 60 * 1000, pollIntervalMs: 300000,
+    lastCheckAt: Date.now() - 60 * 1000, nextCheckAt: Date.now() + 4 * 60 * 1000,
+    checking: false, webhooks: true, lastWebhookAt: Date.now() - 30 * 1000,
+    watches: 12, failing: 0, announcements24h: 4, announcements7d: 20,
+  };
+  const up = await start(t, { data: { status: healthy } });
+  const page = await fetch(up.url + "/status");
+  assert.equal(page.headers.get("cache-control"), "public, max-age=30");
+  const html = await page.text();
+  assert.match(html, /All systems operational/);
+  assert.match(html, /42 ms to Discord/);
+  assert.match(html, /All 12 watches checked without an error/);
+  assert.match(html, /4 announcements in the last 24 hours/);
+
+  const waiting = await start(t, { data: { status: { ...healthy, lastCheckAt: null, checking: false, nextCheckAt: null } } });
+  const waitingHtml = await (await fetch(waiting.url + "/status")).text();
+  assert.match(waitingHtml, /No check has finished yet/);
+  assert.match(waitingHtml, /Starting up/);
+  assert.doesNotMatch(waitingHtml, /Last finished/);
+
+  const empty = await start(t, { data: { status: { ...healthy, watches: 0, failing: 0 } } });
+  const emptyHtml = await (await fetch(empty.url + "/status")).text();
+  assert.match(emptyHtml, /No repositories are being watched yet/);
+  assert.doesNotMatch(emptyHtml, /reported an error/);
+
+  const offline = await start(t, { data: { status: { ...healthy, online: false } } });
+  assert.match(await (await fetch(offline.url + "/status")).text(), /on our side/);
+
+  const behind = await start(t, { data: { status: { ...healthy, lastCheckAt: Date.now() - 30 * 60 * 1000, pollIntervalMs: 60 * 1000 } } });
+  assert.match(await (await fetch(behind.url + "/status")).text(), /Checks are behind/);
+
+  const big = await start(t, { data: { status: { ...healthy, watches: 20000, failing: 12000, announcements24h: 1000000, announcements7d: 2000000 } } });
+  const bigHtml = await (await fetch(big.url + "/status")).text();
+  assert.match(bigHtml, /12,000 watches of 20,000/);
+  assert.match(bigHtml, /1,000,000 announcements/);
+
+  const jsonResponse = await fetch(up.url + "/status.json");
+  assert.equal(jsonResponse.headers.get("content-type"), "application/json; charset=utf-8");
+  const json = await jsonResponse.json();
+  assert.equal(json.status, "operational");
+  assert.equal(json.components.find((item) => item.name === "Discord").status, "ok");
+  assert.equal(json.token, undefined);
+  const raw = JSON.stringify(json);
+  assert.doesNotMatch(raw, /secret|webhook_url|guild_id|access_token/i);
+});

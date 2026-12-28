@@ -140,6 +140,7 @@ function createDashboardSource({
         lastCheckAt: status.lastPollFinishedAt ?? null,
         nextCheckAt: status.lastPollStartedAt ? status.lastPollStartedAt + pollIntervalMs : null,
         checking: Boolean(status.lastPollStartedAt && (!status.lastPollFinishedAt || status.lastPollStartedAt > status.lastPollFinishedAt)),
+        lastWebhookAt: status.lastWebhookAt ?? null,
         pollIntervalMs,
         online: client.isReady?.() ?? false,
         ping: Number.isFinite(client.ws?.ping) && client.ws.ping >= 0 ? Math.round(client.ws.ping) : null,
