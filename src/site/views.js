@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "7";
+const ASSET_VERSION = "8";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -99,6 +99,14 @@ function sectionLinks(home) {
   return `<a href="${anchor("features")}">Features</a><a href="${anchor("how")}">How it works</a><a href="${anchor("commands")}">Commands</a><a href="${anchor("faq")}">FAQ</a>`;
 }
 
+function addButton(data, { direct = false, kind = "primary", label = null } = {}) {
+  if (!data.inviteUrl) return "";
+  if (direct) {
+    return linkButton(label ?? "Continue in Discord", data.authorizeUrl || data.inviteUrl, { kind, iconName: "plus" });
+  }
+  return linkButton(label ?? "Add to Discord", "/install", { kind, iconName: "plus", external: false });
+}
+
 function nav(data, { home = false } = {}) {
   const links = sectionLinks(home);
   return `<header class="topbar">
@@ -112,7 +120,7 @@ function nav(data, { home = false } = {}) {
     <div class="topbar-actions">
       ${linkButton("Source", data.sourceUrl, { kind: "ghost hide-sm", iconName: "code" })}
       ${linkButton("Dashboard", data.dashboardUrl, { kind: "", iconName: "settings", external: false })}
-      ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary", iconName: "plus" })}
+      ${addButton(data, { direct: data.directAdd })}
     </div>
   </div>
 </header>`;
@@ -120,7 +128,9 @@ function nav(data, { home = false } = {}) {
 
 function footer(data) {
   const links = [
-    data.inviteUrl ? `<a href="${esc(data.inviteUrl)}" rel="noreferrer" target="_blank">Add to Discord</a>` : "",
+    data.inviteUrl ? (data.directAdd
+      ? `<a href="${esc(data.authorizeUrl || data.inviteUrl)}" rel="noreferrer" target="_blank">Continue in Discord</a>`
+      : `<a href="/install">Add to Discord</a>`) : "",
     data.supportUrl ? `<a href="${esc(data.supportUrl)}" rel="noreferrer" target="_blank">Support server</a>` : "",
     data.voteUrl ? `<a href="${esc(data.voteUrl)}" rel="noreferrer" target="_blank">Vote</a>` : "",
     data.sourceUrl ? `<a href="${esc(data.sourceUrl)}" rel="noreferrer" target="_blank">Source code</a>` : "",
@@ -285,7 +295,7 @@ function homePage(data) {
       <h1>${"GitHub releases, posted in your Discord.".split(" ").map((word, index) => `<span style="--i:${index}">${word}</span>`).join(" ")}</h1>
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">
-        ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
+        ${addButton(data, { kind: "primary lg" })}
         ${data.dashboardUrl ? linkButton("Open the dashboard", data.dashboardUrl, { kind: "lg", iconName: "settings", external: false }) : '<a class="btn lg" href="#how"><span>See how it works</span></a>'}
       </div>
       <p class="hero-note">Free, set up in a minute, and you don't need a GitHub account.</p>
@@ -315,7 +325,7 @@ function homePage(data) {
   <section id="how">
     <div class="section-head"><h2>Three steps, about a minute</h2></div>
     <ol class="steps">
-      <li><h3>Add the bot</h3><p>Invite ${esc(data.botName)} to your server. It only asks for what posting needs.</p>${linkButton("Add to Discord", data.inviteUrl, { kind: "primary sm", iconName: "plus" })}</li>
+      <li><h3>Add the bot</h3><p>Invite ${esc(data.botName)} to your server. It only asks for what posting needs.</p>${addButton(data, { kind: "primary sm" })}</li>
       <li><h3>Pick a channel</h3><p>Choose where announcements go${data.dashboardUrl ? ", in Discord or on the dashboard" : ""}.</p><code class="cmd">/channel set <b>#releases</b></code></li>
       <li><h3>Watch a repository</h3><p>Pick what to announce: releases, commits, deployments and more.</p><code class="cmd">/repo add <b>owner/repo</b></code></li>
     </ol>
@@ -335,7 +345,7 @@ function homePage(data) {
     <h2>Ready for your next release?</h2>
     <p>Add ${esc(data.botName)} and never post a changelog by hand again.</p>
     <div class="cta">
-      ${linkButton("Add to Discord", data.inviteUrl, { kind: "primary lg", iconName: "plus" })}
+      ${addButton(data, { kind: "primary lg" })}
       ${linkButton("Support server", data.supportUrl, { kind: "lg", iconName: "chat" })}
       ${linkButton("Vote", data.voteUrl, { kind: "lg", iconName: "heart" })}
     </div>
@@ -348,6 +358,71 @@ function homePage(data) {
     path: "/",
     body,
     home: true,
+  });
+}
+
+const PERMISSIONS = [
+  ["View channels", "So it can see the channel you choose."],
+  ["Send messages", "To post announcements there."],
+  ["Embed links", "So a post can include the release link and download buttons."],
+  ["Mention roles", "Only a role you pick for a watch. It never pings @everyone or @here."],
+  ["Create and send in threads", "Only if you turn on a discussion thread under a post."],
+];
+
+/** Discord's authorize URL, with the server already chosen when `guildId` is one. */
+function withGuild(inviteUrl, guildId) {
+  if (!inviteUrl || !/^\d{17,20}$/.test(String(guildId ?? ""))) return inviteUrl || null;
+  try {
+    const url = new URL(inviteUrl);
+    url.searchParams.set("guild_id", guildId);
+    url.searchParams.set("disable_guild_select", "true");
+    return url.toString();
+  } catch {
+    return inviteUrl;
+  }
+}
+
+/**
+ * The page Discord's Add App button opens when the app's install link is a
+ * custom URL. The actual install still happens on Discord's own screen.
+ */
+function installPage(data, { guildId = null } = {}) {
+  const authorizeUrl = withGuild(data.inviteUrl, guildId);
+  const pageData = { ...data, authorizeUrl, directAdd: true };
+  const locked = /^\d{17,20}$/.test(String(guildId ?? "")) && authorizeUrl !== data.inviteUrl;
+  const body = `
+<section class="install">
+  <div class="wrap install-grid">
+    <div>
+      <a class="back" href="/">${icon("back")}${esc(data.botName)}</a>
+      <h1>Add ${esc(data.botName)} to your server</h1>
+      <p class="lead">GitHub releases, deployments, tags, commits and more, posted in Discord. Free, and you don't need a GitHub account for public repositories.</p>
+      <div class="cta">
+        ${authorizeUrl ? linkButton("Continue in Discord", authorizeUrl, { kind: "primary lg", iconName: "plus" }) : `<p class="muted">The install link isn't set up yet.</p>`}
+      </div>
+      <p class="hero-note">${locked ? "The server is already chosen. Discord will ask you to confirm." : "You'll choose the server on Discord's own screen. This page never sees your servers."}</p>
+    </div>
+    <div class="panel">
+      <h2>${icon("shield")} What it asks for</h2>
+      <ul class="permit">${PERMISSIONS.map(([name, why]) => `<li><strong>${esc(name)}</strong><span>${esc(why)}</span></li>`).join("")}</ul>
+      <p class="muted small">It doesn't read your messages, and it doesn't ask to manage the server.</p>
+    </div>
+  </div>
+  <div class="wrap install-next">
+    <h2>After it's in</h2>
+    <ol class="steps">
+      <li><h3>Pick a channel</h3><p>Choose where announcements go, in Discord or on the dashboard.</p><code class="cmd">/channel set <b>#releases</b></code></li>
+      <li><h3>Watch a repository</h3><p>Releases, commits, deployments and more. Only new activity is posted.</p><code class="cmd">/repo add <b>owner/repo</b></code></li>
+      <li><h3>Leave it running</h3><p>${data.webhooks ? "Posts usually arrive within a few seconds." : "The bot checks on its own, so you don't have to."} Pause a watch any time without deleting it.</p></li>
+    </ol>
+  </div>
+</section>`;
+  return page({
+    title: `Add ${data.botName} to Discord`,
+    description: `Add ${data.botName} to a Discord server. It only asks for the permissions posting needs.`,
+    data: pageData,
+    path: "/install",
+    body,
   });
 }
 
@@ -406,4 +481,4 @@ function notFoundPage(data) {
   return page({ title: `Page not found | ${data.botName}`, description: "Page not found.", data, path: null, body, noindex: true });
 }
 
-module.exports = { homePage, documentPage, messagePage, notFoundPage, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };
+module.exports = { homePage, installPage, documentPage, messagePage, notFoundPage, duration, icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION };

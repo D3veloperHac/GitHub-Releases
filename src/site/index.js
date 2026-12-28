@@ -75,7 +75,7 @@ function createSite({ getData, log = console }) {
   return {
     /** Whether this path is one of the site's pages. */
     has(pathname) {
-      return pathname === "/" || pathname === "/robots.txt" || pathname === "/favicon.ico" || Boolean(documents[pathname]);
+      return pathname === "/" || pathname === "/install" || pathname === "/robots.txt" || pathname === "/favicon.ico" || Boolean(documents[pathname]);
     },
     async handle(request, response, pathname) {
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -97,6 +97,10 @@ function createSite({ getData, log = console }) {
         }
         if (pathname === "/") {
           return sendHtml(request, response, 200, views.homePage(value));
+        }
+        if (pathname === "/install") {
+          const guildId = new URL(request.url, "http://127.0.0.1").searchParams.get("guild_id");
+          return sendHtml(request, response, 200, views.installPage(value, { guildId }));
         }
         return sendHtml(request, response, 200, views.documentPage(documents[pathname], value, pathname), 600);
       } catch (error) {

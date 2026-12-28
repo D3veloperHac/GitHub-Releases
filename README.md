@@ -95,6 +95,7 @@ Each server gets one copy; a person who owns several servers gets one DM. When a
 When the host gives the bot a web port, it serves a small website (turn it off with `PUBLIC_PAGE=false`):
 
 - `/`: what the bot does, live numbers (servers, repositories, announcements this week, uptime), a chart of the last 14 days, features, setup steps, commands and a FAQ, with an "Add to Discord" button. It never shows server names, repositories or IDs.
+- `/install`: the page Discord's **Add App** button should open. It explains the permissions, then continues to Discord's own screen to pick the server. In the Developer Portal, open **Installation**, set **Install Link** to **Custom URL**, and use `https://<your PUBLIC_URL>/install` (for example `https://your-bot.apps.bot-hosting.cloud/install`). A `?guild_id=` on that address pre-selects one server.
 - `/terms` and `/privacy`: `TERMS.md` and `PRIVACY.md` as web pages. Use these as the Terms of Service and Privacy Policy links in the Discord Developer Portal and on bot lists.
 - `/robots.txt` keeps search engines out of `/admin` and `/dashboard`.
 

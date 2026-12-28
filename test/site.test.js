@@ -42,7 +42,8 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
   assert.match(html, /<strong data-count>1,234<\/strong> servers follow <strong data-count>30<\/strong> repositories/);
   assert.match(html, /<strong data-count>57<\/strong> announcements this week/);
-  assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
+  assert.match(html, /href="\/install"/);
+  assert.doesNotMatch(html, /discord\.com\/oauth2/, "the home page sends people to the install page first");
   assert.match(html, /Watch a &lt;repository&gt;/);
   assert.doesNotMatch(html, /Support server/, "no link set");
   assert.match(html, /Announcements, last 14 days/);
@@ -143,6 +144,26 @@ test("after connecting GitHub from the dashboard, the page links back to it", as
   assert.match(html, /href="\/dashboard\/servers\/111111111111111111"/);
   assert.match(html, /Back to the dashboard/);
   assert.doesNotMatch(html, /close this tab/);
+});
+
+test("the install page is where Discord's Add App button goes, then on to Discord", async (t) => {
+  const { url } = await start(t);
+  const html = await (await fetch(url + "/install")).text();
+  assert.match(html, /Add GitHub Releases to your server/);
+  assert.match(html, /href="https:\/\/discord\.com\/oauth2\/authorize\?client_id=1"/);
+  assert.match(html, /What it asks for/);
+  assert.match(html, /doesn't read your messages/);
+  assert.match(html, /rel="canonical" href="https:\/\/bot\.example\.com\/install"/);
+  assert.match(html, /choose the server on Discord/i);
+
+  const chosen = await (await fetch(url + "/install?guild_id=123456789012345678")).text();
+  assert.match(chosen, /guild_id=123456789012345678/);
+  assert.match(chosen, /disable_guild_select=true/);
+  assert.match(chosen, /The server is already chosen/);
+
+  const ignored = await (await fetch(url + "/install?guild_id=nope")).text();
+  assert.doesNotMatch(ignored, /guild_id=/);
+  assert.doesNotMatch(ignored, /nope/);
 });
 
 test("the home page says posts are instant when webhooks are on", async (t) => {
