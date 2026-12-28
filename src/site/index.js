@@ -59,7 +59,7 @@ function serveAsset(request, response, pathname) {
  * page, robots.txt and a favicon. `getData` returns public numbers and links
  * only; it's called at most every 30 seconds.
  */
-function createSite({ getData, log = console }) {
+function createSite({ getData, signedIn = () => false, log = console }) {
   const documents = Object.fromEntries(Object.entries(DOCUMENTS).map(([route, file]) => [route, readDocument(file)]).filter(([, doc]) => doc));
   let cached = null;
 
@@ -71,7 +71,8 @@ function createSite({ getData, log = console }) {
   }
 
   function sendHtml(request, response, status, html, maxAge = 60) {
-    response.writeHead(status, { ...HTML_HEADERS, "Cache-Control": status === 200 ? `public, max-age=${maxAge}` : "no-store" });
+    const cache = status === 200 && maxAge > 0 ? `public, max-age=${maxAge}` : "private, no-store";
+    response.writeHead(status, { ...HTML_HEADERS, "Cache-Control": cache });
     response.end(request.method === "HEAD" ? undefined : html);
   }
 
@@ -99,7 +100,8 @@ function createSite({ getData, log = console }) {
           return;
         }
         if (pathname === "/") {
-          return sendHtml(request, response, 200, views.homePage(value));
+          const loggedIn = Boolean(signedIn(request));
+          return sendHtml(request, response, 200, views.homePage({ ...value, signedIn: loggedIn }), 0);
         }
         if (pathname === "/install") {
           const guildId = new URL(request.url, "http://127.0.0.1").searchParams.get("guild_id");

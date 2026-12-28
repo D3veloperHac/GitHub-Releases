@@ -126,7 +126,7 @@ async function setup(t) {
     client, store, guard: createRepositoryGuard({ github }), githubApp, clientId: BOT, log: quiet,
   });
   panel = createPanel({
-    oauth, service, publicUrl: url, log: quiet,
+    oauth, service, publicUrl: url, store, log: quiet,
     brand: () => ({ botName: "GitHub Releases", avatarUrl: null, inviteUrl: "https://discord.test/invite" }),
   });
 
@@ -138,7 +138,7 @@ async function setup(t) {
     const callback = await fetch(`${url}/dashboard/callback?code=good-code&state=${state}`, { redirect: "manual", headers: { Cookie: stateCookie } });
     assert.equal(callback.status, 303);
     assert.equal(callback.headers.get("location"), `/dashboard/servers/${GUILD}`);
-    const cookie = callback.headers.getSetCookie().find((value) => value.startsWith("ghr_session=")).split(";")[0];
+    const cookie = callback.headers.getSetCookie().find((value) => /^ghr_session=[a-f0-9]{64}/.test(value)).split(";")[0];
     const page = await (await fetch(`${url}/dashboard`, { headers: { Cookie: cookie } })).text();
     const csrf = page.match(/name="csrf" value="([a-f0-9]+)"/)[1];
     const get = (path, headers = {}) => fetch(url + path, { redirect: "manual", headers: { Cookie: cookie, ...headers } });
@@ -152,7 +152,12 @@ async function setup(t) {
     return { cookie, csrf, get, post, follow };
   }
 
-  return { url, store, client, guild, user, oauth, installs, signIn };
+  return { url, store, client, guild, user, oauth, installs, signIn, restart() {
+    panel = createPanel({
+      oauth, service, publicUrl: url, store, log: quiet,
+      brand: () => ({ botName: "GitHub Releases", avatarUrl: null, inviteUrl: "https://discord.test/invite" }),
+    });
+  } };
 }
 
 test("signed out, the dashboard shows the sign-in page and hides everything else", async (t) => {
@@ -216,8 +221,8 @@ test("signing in needs the state this browser was given, and works once", async 
   const ok = await fetch(`${url}/dashboard/callback?code=good-code&state=${freshState}`, { redirect: "manual", headers: { Cookie: fresh.headers.get("set-cookie").split(";")[0] } });
   assert.equal(ok.status, 303);
   assert.equal(ok.headers.get("location"), "/dashboard", "only dashboard pages are allowed after signing in");
-  const session = ok.headers.getSetCookie().find((value) => value.startsWith("ghr_session="));
-  assert.match(session, /^ghr_session=[a-f0-9]{64}; Path=\/dashboard; HttpOnly; SameSite=Lax; Max-Age=\d+/);
+  const session = ok.headers.getSetCookie().find((value) => /^ghr_session=[a-f0-9]{64}/.test(value));
+  assert.match(session, /^ghr_session=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+/);
   assert.ok(ok.headers.getSetCookie().some((value) => value.startsWith("ghr_signin=; ")), "the sign-in cookie is cleared");
 });
 
@@ -488,13 +493,22 @@ test("forms need the session's token and must come from the dashboard", async (t
   assert.equal(store.getChannel(GUILD), RELEASES);
 });
 
+test("a sign-in is remembered after a restart", async (t) => {
+  const { signIn, restart } = await setup(t);
+  const session = await signIn();
+  restart();
+  const page = await session.get("/dashboard");
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Alice/);
+});
+
 test("signing out ends the session and revokes the Discord token", async (t) => {
   const { signIn, oauth } = await setup(t);
   const session = await signIn();
   const out = await session.post("/dashboard/logout", {});
   assert.equal(out.status, 303);
   assert.equal(out.headers.get("location"), "/");
-  assert.match(out.headers.get("set-cookie"), /^ghr_session=; Path=\/dashboard; HttpOnly; SameSite=Lax; Max-Age=0/);
+  assert.match(out.headers.get("set-cookie"), /^ghr_session=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(oauth.calls.revoked, ["access-token"]);
   const after = await session.get(`/dashboard/servers/${GUILD}`);

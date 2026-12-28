@@ -72,6 +72,22 @@ function createDiscordOAuth({ clientId, clientSecret, redirectUri, fetchImpl = f
       }
       return {
         accessToken: body.access_token,
+        refreshToken: typeof body.refresh_token === "string" ? body.refresh_token : null,
+        expiresAt: Date.now() + (Number(body.expires_in) || 604800) * 1000,
+      };
+    },
+    /** Gets a new access token so a sign-in can outlast the first one. */
+    async refresh(refreshToken) {
+      const body = await call("/oauth2/token", {
+        method: "POST",
+        form: { grant_type: "refresh_token", refresh_token: refreshToken },
+      });
+      if (!body?.access_token) {
+        throw new OAuthError("Your Discord sign-in expired.");
+      }
+      return {
+        accessToken: body.access_token,
+        refreshToken: typeof body.refresh_token === "string" ? body.refresh_token : refreshToken,
         expiresAt: Date.now() + (Number(body.expires_in) || 604800) * 1000,
       };
     },

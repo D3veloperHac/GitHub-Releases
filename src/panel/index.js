@@ -1,6 +1,6 @@
 // The user dashboard at /dashboard: server managers sign in with Discord and
-// set the bot up for their servers. Sessions live in memory only, so signing
-// in again is needed after the bot restarts.
+// set the bot up for their servers. The sign-in is stored, so it is still
+// there after a restart until it expires or they sign out.
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -104,7 +104,7 @@ function safeNext(value) {
  * @param service  createPanelService(): permission checks and settings
  * @param brand    () => the bot's name, avatar and links, for the page
  */
-function createPanel({ oauth, service, brand, publicUrl, log = console }) {
+function createPanel({ oauth, service, brand, publicUrl, store = null, log = console }) {
   const publicHost = new URL(publicUrl).host;
   const assets = {
     "/dashboard/assets/panel.css": { type: "text/css; charset=utf-8", body: fs.readFileSync(path.join(__dirname, "assets", "panel.css")) },
@@ -119,23 +119,102 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
     return crypto.randomBytes(32).toString("hex");
   }
 
+  function sessionCookies(request, value, maxAgeSeconds) {
+    const https = request.headers["x-forwarded-proto"] === "https" || request.socket.encrypted
+      || (publicUrl.startsWith("https:") && requestHost(request) === publicHost);
+    const secure = https ? "; Secure" : "";
+    return [
+      `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`,
+      // Older sign-ins used a cookie that only went to /dashboard. Clear it so it can't win.
+      `${COOKIE}=; Path=/dashboard; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
+    ];
+  }
+
   function cookie(request, name, value, maxAgeSeconds) {
     const https = request.headers["x-forwarded-proto"] === "https" || request.socket.encrypted
       || (publicUrl.startsWith("https:") && requestHost(request) === publicHost);
     const secure = https ? "; Secure" : "";
-    return `${name}=${value}; Path=/dashboard; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+    const scope = name === STATE_COOKIE ? "/dashboard" : "/";
+    return `${name}=${value}; Path=${scope}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+  }
+
+  function tokenHash(token) {
+    return crypto.createHash("sha256").update(token).digest("hex");
+  }
+
+  function persist(token, session) {
+    store?.saveDashboardSession?.({
+      tokenHash: tokenHash(token),
+      userId: session.userId,
+      user: session.user,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken ?? null,
+      csrf: session.csrf,
+      expiresAt: session.expires,
+    });
+  }
+
+  function drop(token) {
+    if (!token) return;
+    sessions.delete(token);
+    store?.deleteDashboardSession?.(tokenHash(token));
+  }
+
+  function readSession(token) {
+    let session = sessions.get(token);
+    if (!session && store?.getDashboardSession) {
+      const saved = store.getDashboardSession(tokenHash(token));
+      if (saved?.user?.id) {
+        session = {
+          user: saved.user,
+          userId: saved.userId,
+          accessToken: saved.accessToken,
+          refreshToken: saved.refreshToken,
+          expires: saved.expiresAt,
+          csrf: saved.csrf,
+          guilds: null,
+          guildsAt: 0,
+          flash: null,
+        };
+        sessions.set(token, session);
+      }
+    }
+    if (!session) return null;
+    session.token = token;
+    return session;
   }
 
   function getSession(request) {
     const token = parseCookies(request.headers.cookie)[COOKIE];
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const session = sessions.get(token);
-    if (!session || session.expires < Date.now()) {
-      sessions.delete(token);
+    const session = readSession(token);
+    if (!session) return null;
+    if (session.expires < Date.now() && !session.refreshToken) {
+      drop(token);
       return null;
     }
-    session.token = token;
     return session;
+  }
+
+  async function ensureFresh(session) {
+    if (!session || session.expires > Date.now() + 60_000) return session;
+    if (!session.refreshToken || typeof oauth.refresh !== "function") {
+      drop(session.token);
+      return null;
+    }
+    try {
+      const next = await oauth.refresh(session.refreshToken);
+      session.accessToken = next.accessToken;
+      session.refreshToken = next.refreshToken ?? session.refreshToken;
+      session.expires = next.expiresAt;
+      session.guilds = null;
+      persist(session.token, session);
+      return session;
+    } catch (error) {
+      log.debug?.(`Dashboard: couldn't refresh the sign-in: ${error.message}`);
+      drop(session.token);
+      return null;
+    }
   }
 
   function prune() {
@@ -148,10 +227,10 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
     }
     if (sessions.size > MAX_SESSIONS) {
       for (const [token, session] of sessions) {
-        if (session.expires < now) sessions.delete(token);
+        if (session.expires < Date.now() && !session.refreshToken) drop(token);
       }
       while (sessions.size > MAX_SESSIONS) {
-        sessions.delete(sessions.keys().next().value);
+        drop(sessions.keys().next().value);
       }
     }
   }
@@ -227,7 +306,7 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
       return;
     }
 
-    let session = getSession(request);
+    let session = await ensureFresh(getSession(request));
 
     if (pathname === "/dashboard/login" && request.method !== "POST") {
       // Sign in on the public address, so the cookies match the address Discord sends people back to.
@@ -286,21 +365,25 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
         const token = await oauth.exchange(code);
         const user = await oauth.user(token.accessToken);
         prune();
-        if (session) sessions.delete(session.token);
+        if (session) drop(session.token);
         const sessionToken = newToken();
         const expires = Math.min(Date.now() + SESSION_MS, token.expiresAt);
-        sessions.set(sessionToken, {
+        const created = {
           user,
           userId: user.id,
           accessToken: token.accessToken,
+          refreshToken: token.refreshToken ?? null,
           expires,
           csrf: newToken(),
           guilds: null,
           guildsAt: 0,
           flash: null,
-        });
+        };
+        sessions.set(sessionToken, created);
+        persist(sessionToken, created);
         log.debug?.("Dashboard: someone signed in");
-        return redirect(item.next, [clearState, cookie(request, COOKIE, sessionToken, Math.floor((expires - Date.now()) / 1000))]);
+        const rememberFor = created.refreshToken ? 30 * 24 * 60 * 60 : Math.max(60, Math.floor((expires - Date.now()) / 1000));
+        return redirect(item.next, [clearState, ...sessionCookies(request, sessionToken, rememberFor)]);
       } catch (signInError) {
         log.warn?.(`Dashboard: sign-in failed: ${signInError.message}`);
         response.writeHead(502, { ...HTML_HEADERS, "Set-Cookie": clearState });
@@ -340,8 +423,8 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
     }
 
     const signOut = () => {
-      sessions.delete(session.token);
-      return redirect("/dashboard?expired=1", [cookie(request, COOKIE, "", 0)]);
+      drop(session.token);
+      return redirect("/dashboard?expired=1", sessionCookies(request, "", 0));
     };
     const serverMatch = pathname.match(/^\/dashboard\/servers\/(\d{15,22})(\/.*)?$/);
 
@@ -352,9 +435,9 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
         return redirect(serverMatch ? `/dashboard/servers/${serverMatch[1]}` : "/dashboard");
       }
       if (pathname === "/dashboard/logout") {
-        sessions.delete(session.token);
+        drop(session.token);
         void oauth.revoke(session.accessToken);
-        return redirect("/", [cookie(request, COOKIE, "", 0)]);
+        return redirect("/", sessionCookies(request, "", 0));
       }
       if (!serverMatch) {
         return send(404, views.errorPage(context(session), { title: "Page not found", message: "That page doesn't exist.", status: 404 }));
@@ -460,6 +543,10 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
           response.end(error.status ? error.message : "Something went wrong.");
         }
       });
+    },
+    /** True when this browser still has a Discord sign-in. */
+    hasSession(request) {
+      return Boolean(getSession(request));
     },
     /** How many people are signed in (for the admin dashboard). */
     sessionCount() {

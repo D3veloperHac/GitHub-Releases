@@ -119,7 +119,7 @@ To turn it on:
 2. Set `DISCORD_CLIENT_SECRET` to that secret, and `PUBLIC_URL` to the bot's web address.
 3. Restart the bot. The site's top bar then shows a **Dashboard** button.
 
-Sign-ins ask only for the `identify` and `guilds` scopes (your username, avatar and server list). Sessions are kept in memory, so people sign in again after the bot restarts; signing out revokes the Discord token.
+Sign-ins ask only for the `identify` and `guilds` scopes (your username, avatar and server list). The sign-in is stored, so it stays after a restart until it expires or they sign out; signing out revokes the Discord token.
 
 ## Admin dashboard
 

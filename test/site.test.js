@@ -23,7 +23,7 @@ function publicData(overrides = {}) {
 
 async function start(t, options = {}) {
   let calls = 0;
-  const site = createSite({ getData: () => { calls++; return publicData(options.data); }, log: quiet });
+  const site = createSite({ getData: () => { calls++; return publicData(options.data); }, signedIn: options.signedIn ?? (() => false), log: quiet });
   const server = startWebServer({ port: 0, site, log: quiet, ...options.server });
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => server.close());
@@ -130,9 +130,15 @@ test("the dashboard is linked from the site only when it's on", async (t) => {
   assert.doesNotMatch(await (await fetch(off.url + "/")).text(), /href="\/dashboard"/);
   const on = await start(t, { data: { dashboardUrl: "/dashboard" } });
   const html = await (await fetch(on.url + "/")).text();
-  assert.match(html, /<a class="btn ghost" href="\/dashboard"><svg/, "in the top bar, opened in the same tab");
+  assert.match(html, /<a class="btn ghost" href="\/dashboard\/login"><svg/, "signed out, the top bar says Log In");
+  assert.match(html, />Log In</);
   assert.match(html, /Open the dashboard/);
   assert.match(html, /web dashboard/);
+  const signed = await start(t, { data: { dashboardUrl: "/dashboard" }, signedIn: () => true });
+  const inHtml = await (await fetch(signed.url + "/")).text();
+  assert.match(inHtml, /<a class="btn ghost" href="\/dashboard"><svg/, "signed in, the top bar opens the dashboard");
+  assert.match(inHtml, />Dashboard</);
+  assert.doesNotMatch(inHtml, />Log In</);
 });
 
 test("after connecting GitHub from the dashboard, the page links back to it", async (t) => {

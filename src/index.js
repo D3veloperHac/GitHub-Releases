@@ -329,6 +329,7 @@ async function main() {
           sourceUrl: SOURCE_URL,
         }),
         publicUrl: config.githubApp.publicUrl,
+        store,
       }) : null;
       const site = config.publicPage ? createSite({
         // Public numbers and links only: never server names, repositories or IDs.
@@ -355,6 +356,7 @@ async function main() {
             webhooks: Boolean(config.githubWebhookSecret),
           };
         },
+        signedIn: (request) => Boolean(panel?.hasSession(request)),
       }) : null;
       webServer = startWebServer({
         dashboard,

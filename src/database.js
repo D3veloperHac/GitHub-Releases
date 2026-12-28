@@ -195,6 +195,15 @@ function openDatabase(databasePath) {
       connected_by TEXT,
       connected_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS dashboard_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_json TEXT NOT NULL,
+      access_token TEXT NOT NULL,
+      refresh_token TEXT,
+      csrf TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
   `);
   return db;
 }
@@ -472,6 +481,38 @@ function createStore(db) {
     },
     removeGuildGitHub(guildId) {
       return db.prepare("DELETE FROM guild_github WHERE guild_id = ?").run(guildId).changes;
+    },
+    saveDashboardSession({ tokenHash, userId, user, accessToken, refreshToken = null, csrf, expiresAt }) {
+      db.prepare(`
+        INSERT INTO dashboard_sessions (token_hash, user_id, user_json, access_token, refresh_token, csrf, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(token_hash) DO UPDATE SET user_id = excluded.user_id, user_json = excluded.user_json,
+          access_token = excluded.access_token, refresh_token = excluded.refresh_token, csrf = excluded.csrf,
+          expires_at = excluded.expires_at
+      `).run(tokenHash, userId, JSON.stringify(user), accessToken, refreshToken, csrf, expiresAt);
+    },
+    getDashboardSession(tokenHash) {
+      const row = db.prepare("SELECT * FROM dashboard_sessions WHERE token_hash = ?").get(tokenHash);
+      if (!row) return null;
+      if (row.expires_at < Date.now() && !row.refresh_token) {
+        db.prepare("DELETE FROM dashboard_sessions WHERE token_hash = ?").run(tokenHash);
+        return null;
+      }
+      try {
+        return {
+          userId: row.user_id,
+          user: JSON.parse(row.user_json),
+          accessToken: row.access_token,
+          refreshToken: row.refresh_token,
+          csrf: row.csrf,
+          expiresAt: row.expires_at,
+        };
+      } catch {
+        return null;
+      }
+    },
+    deleteDashboardSession(tokenHash) {
+      db.prepare("DELETE FROM dashboard_sessions WHERE token_hash = ?").run(tokenHash);
     },
     close() {
       db.close();

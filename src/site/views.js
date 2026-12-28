@@ -119,7 +119,9 @@ function nav(data, { home = false } = {}) {
     </details>
     <div class="topbar-actions">
       ${linkButton("Source", data.sourceUrl, { kind: "ghost hide-sm", iconName: "code" })}
-      ${linkButton("Dashboard", data.dashboardUrl, { kind: "ghost", iconName: "settings", external: false })}
+      ${data.dashboardUrl ? (home && !data.signedIn
+        ? linkButton("Log In", "/dashboard/login", { kind: "ghost", iconName: "login", external: false })
+        : linkButton("Dashboard", data.dashboardUrl, { kind: "ghost", iconName: "settings", external: false })) : ""}
       ${addButton(data, { direct: data.directAdd })}
     </div>
   </div>
