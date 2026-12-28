@@ -150,6 +150,9 @@ test("the home page says posts are instant when webhooks are on", async (t) => {
   const html = await (await fetch(url + "/")).text();
   assert.match(html, /Usually within a few seconds/);
   assert.match(html, /every 5 minutes catches anything a notification misses/);
+  assert.match(html, /Posted within seconds/);
+  assert.match(html, /class="menu"/);
+  assert.match(html, /\/repo pause/);
 });
 
 test("markdown keeps only safe links and escapes everything", () => {

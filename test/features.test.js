@@ -328,6 +328,39 @@ test("commands add, configure, autocomplete and report status", async () => {
   assert.equal(interaction.replies[0], "Stopped watching **o/r**.");
 });
 
+test("/repo pause stops posting without deleting the watch, and /repo resume turns it back on", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "chan-1");
+  store.addSubscription("g", "o/r", 1, { watch: "releases" });
+  store.addSubscription("g", "o/r", null, { watch: "commits", checkpoint: "abc" });
+  const handle = createCommandHandler({ canUsePrivateRepositories: () => true, store, github: {}, pollIntervalSeconds: 300 });
+
+  let interaction = fakeInteraction({ commandName: "repo", subcommand: "pause", options: { repository: "o/r", watch: "commits" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Paused \*\*commits\*\* for \*\*o\/r\*\*/);
+  assert.equal(store.getSubscription("g", "o/r", "commits").paused, true);
+  assert.equal(store.getSubscription("g", "o/r", "releases").paused, false);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "pause", options: { repository: "o/r" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Paused \*\*releases\*\*/);
+  assert.equal(store.getSubscription("g", "o/r", "releases").paused, true);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "list" });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /paused/);
+
+  interaction = fakeInteraction({ commandName: "status" });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /paused/);
+
+  interaction = fakeInteraction({ commandName: "repo", subcommand: "resume", options: { repository: "o/r" } });
+  await handle(interaction);
+  assert.match(interaction.replies[0], /Resumed \*\*releases, commits\*\*/);
+  assert.equal(store.getSubscription("g", "o/r", "commits").paused, false);
+  assert.equal(store.getSubscription("g", "o/r", "commits").checkpoint, "abc");
+});
+
 test("/announce latest skips pre-releases unless asked", async () => {
   const store = createStore(openDatabase(":memory:"));
   store.setChannel("g", "chan-1");

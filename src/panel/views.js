@@ -5,7 +5,7 @@ const { icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION: SITE_VER
 const { POSTS, REPO } = require("../site/posts");
 const { WATCH_TYPES, WATCH_LABELS, WATCH_DESCRIPTIONS } = require("../commands");
 
-const ASSET_VERSION = "3";
+const ASSET_VERSION = "4";
 
 const KIND_NAMES = {
   releases: "Releases",
@@ -220,8 +220,14 @@ function chip(text, { kind = "", iconName = null, title = null } = {}) {
   return `<span class="chip ${kind}"${title ? ` title="${esc(title)}"` : ""}>${iconName ? icon(iconName) : ""}${esc(text)}</span>`;
 }
 
-function watchRow(server, watch, serverChannel) {
+function pauseForm(server, watch, ctx) {
+  const paused = Boolean(watch.paused);
+  return `<form method="post" action="/dashboard/servers/${esc(server.id)}/watches/${esc(watch.id)}/pause">${csrfField(ctx)}<input type="hidden" name="paused" value="${paused ? "0" : "1"}"><button class="btn sm${paused ? "" : " ghost"}" type="submit">${icon(paused ? "play" : "pause")}<span>${paused ? "Resume" : "Pause"}</span></button></form>`;
+}
+
+function watchRow(server, watch, serverChannel, ctx) {
   const chips = [];
+  if (watch.paused) chips.push(chip("Paused", { iconName: "pause", kind: "warn" }));
   if (watch.dmTo) {
     chips.push(chip(`DMs ${watch.dmTo}`, { iconName: "dm" }));
   } else if (watch.channel) {
@@ -237,7 +243,10 @@ function watchRow(server, watch, serverChannel) {
     <div class="watch-info">
       <div class="watch-head">
         <div class="watch-title"><strong>${esc(KIND_NAMES[watch.watch] ?? watch.name)}</strong>${watch.target ? `<span class="muted">${esc(watch.target)}</span>` : ""}</div>
-        <a class="btn sm" href="/dashboard/servers/${esc(server.id)}/watches/${esc(watch.id)}">${icon("settings")}<span>Edit</span></a>
+        <div class="watch-actions">
+          ${pauseForm(server, watch, ctx)}
+          <a class="btn sm" href="/dashboard/servers/${esc(server.id)}/watches/${esc(watch.id)}">${icon("settings")}<span>Edit</span></a>
+        </div>
       </div>
       <div class="chips">${chips.join("")}</div>
       ${watch.error ? `<p class="watch-error">${icon("alert")}<span>${esc(watch.error)}</span></p>` : ""}
@@ -314,7 +323,7 @@ function serverPage(server, ctx) {
   const watches = server.repositories.length
     ? server.repositories.map((group) => `<div class="repo">
         <div class="repo-head">${repositoryLink(group.repository)}<span class="muted small">${esc(plural(group.watches.length, "watch", "watches"))}</span></div>
-        <ul class="watch-rows">${group.watches.map((watch) => watchRow(server, watch, server.channel)).join("")}</ul>
+        <ul class="watch-rows">${group.watches.map((watch) => watchRow(server, watch, server.channel, ctx)).join("")}</ul>
       </div>`).join("")
     : `<div class="empty small-empty">${icon("releases")}<h3>Nothing watched yet</h3><p class="muted">Add a repository above to start announcing its releases.</p></div>`;
   const pills = [
@@ -450,9 +459,11 @@ function watchPage(data, ctx, now = Date.now()) {
   const siblings = data.siblings.length > 1
     ? `<nav class="tabs" aria-label="Watches of this repository">${data.siblings.map((item) => `<a class="tab k-${esc(item.watch)}${item.id === sub.id ? " active" : ""}" href="/dashboard/servers/${esc(server.id)}/watches/${esc(item.id)}">${icon(item.watch)}${esc(KIND_NAMES[item.watch] ?? item.name)}</a>`).join("")}</nav>`
     : "";
-  const status = described.error
-    ? `<p class="watch-error">${icon("alert")}<span>${esc(described.error)}</span></p>`
-    : `<p class="muted small">Last checked ${esc(ago(described.lastCheckedAt, now))}.</p>`;
+  const status = described.paused
+    ? `<p class="muted small">Paused. Nothing is posted until you resume it. What happens while it's paused is posted on the next check.</p>`
+    : described.error
+      ? `<p class="watch-error">${icon("alert")}<span>${esc(described.error)}</span></p>`
+      : `<p class="muted small">Last checked ${esc(ago(described.lastCheckedAt, now))}.</p>`;
 
   const body = `
 <section class="dash-head">
@@ -503,6 +514,7 @@ function watchPage(data, ctx, now = Date.now()) {
       <div class="panel side-panel">
         <h3>Status</h3>
         ${status}
+        ${pauseForm(server, described, ctx)}
       </div>
       <div class="panel side-panel danger-zone">
         <h3>Remove</h3>

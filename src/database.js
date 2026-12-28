@@ -17,8 +17,9 @@ const EXTRA_COLUMNS = [
   ["color", "INTEGER"],
   ["notes", "TEXT"],
   ["title", "TEXT"],
+  ["paused", "INTEGER NOT NULL DEFAULT 0"],
 ];
-const BOOLEAN_COLUMNS = ["skip_bots", "files_only", "threads", "dm"];
+const BOOLEAN_COLUMNS = ["skip_bots", "files_only", "threads", "dm", "paused"];
 
 const SUBSCRIPTIONS_TABLE = `
   CREATE TABLE IF NOT EXISTS subscriptions (
@@ -77,6 +78,7 @@ const UPDATABLE_FIELDS = new Set([
   "notes",
   "title",
   "added_by",
+  "paused",
 ]);
 
 /**

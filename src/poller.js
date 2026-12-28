@@ -321,7 +321,8 @@ function createPoller({
         sharedClients = new Map();
         try {
           const subscriptions = store.listAllSubscriptions();
-          const queue = subscriptions.slice();
+          const active = subscriptions.filter((row) => !row.paused);
+          const queue = active.slice();
           let deferred = 0;
           const worker = async () => {
             let subscription = queue.shift();
@@ -340,7 +341,7 @@ function createPoller({
           if (deferred > 0) {
             if (!ratePaused) {
               ratePaused = true;
-              logger.warn(`Left ${deferred} of ${subscriptions.length} watches unchecked: GitHub's rate limit is nearly used up. They are tried again on the next check.`);
+              logger.warn(`Left ${deferred} of ${active.length} watches unchecked: GitHub's rate limit is nearly used up. They are tried again on the next check.`);
             }
           } else if (ratePaused) {
             ratePaused = false;
@@ -428,7 +429,7 @@ function createPoller({
       const fresh = subscription.id != null && typeof store.getSubscriptionById === "function"
         ? store.getSubscriptionById(subscription.id)
         : subscription;
-      if (fresh) await runSubscription(fresh);
+      if (fresh && !fresh.paused) await runSubscription(fresh);
     } finally {
       release();
       if (locks.get(key) === tail) locks.delete(key);
@@ -440,7 +441,7 @@ function createPoller({
     const rows = typeof store.listByRepository === "function"
       ? store.listByRepository(repository)
       : store.listAllSubscriptions().filter((row) => row.repository.toLowerCase() === String(repository).toLowerCase());
-    return rows.filter((row) => wanted.has(row.watch ?? "releases"));
+    return rows.filter((row) => !row.paused && wanted.has(row.watch ?? "releases"));
   }
 
   /** Wake the watches a webhook named. Bursts for one watch become one check. */

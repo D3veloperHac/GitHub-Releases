@@ -361,7 +361,7 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
       }
       const [, guildId, rest = ""] = serverMatch;
       const serverPath = `/dashboard/servers/${guildId}`;
-      const watchMatch = rest.match(/^\/watches\/(\d{1,12})(\/remove)?$/);
+      const watchMatch = rest.match(/^\/watches\/(\d{1,12})(\/remove|\/pause)?$/);
       const run = async (action, back, draft = null) => {
         let access;
         try {
@@ -398,8 +398,11 @@ function createPanel({ oauth, service, brand, publicUrl, log = console }) {
         };
         return run((a) => service.addWatches(a, form), (ok) => (ok ? serverPath : `${serverPath}#add`), draft);
       }
-      if (watchMatch && watchMatch[2]) {
+      if (watchMatch && watchMatch[2] === "/remove") {
         return run((a) => service.removeWatch(a, watchMatch[1]), serverPath);
+      }
+      if (watchMatch && watchMatch[2] === "/pause") {
+        return run((a) => service.setPaused(a, watchMatch[1], form.get("paused") === "1"), serverPath);
       }
       if (watchMatch) {
         return run((a) => service.updateWatch(a, watchMatch[1], form), (ok) => (ok ? serverPath : `${serverPath}/watches/${watchMatch[1]}`));

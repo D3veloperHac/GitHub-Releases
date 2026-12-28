@@ -224,6 +224,24 @@ const commands = [
         ),
     )
     .addSubcommand((subcommand) =>
+      addWatchOption(
+        addRepositoryOption(
+          subcommand.setName("pause").setDescription("Stop posting a watch without deleting it"),
+          { autocomplete: true },
+        ),
+        "Only pause this watch (default: pause every watch of the repository)",
+      ),
+    )
+    .addSubcommand((subcommand) =>
+      addWatchOption(
+        addRepositoryOption(
+          subcommand.setName("resume").setDescription("Start posting a paused watch again"),
+          { autocomplete: true },
+        ),
+        "Only resume this watch (default: resume every watch of the repository)",
+      ),
+    )
+    .addSubcommand((subcommand) =>
       subcommand.setName("list").setDescription("Show monitored repositories"),
     ),
   new SlashCommandBuilder()
@@ -382,6 +400,8 @@ const COMMAND_HELP = [
   ["channel updates", "Choose where news about the bot itself goes, or turn it off"],
   ["repo add", "Watch releases, deployments, tags, commits, issues, merged PRs or stars (pick several)"],
   ["repo settings", "Channel, ping, filters, threads, DMs, daily/weekly digest, colour and title"],
+  ["repo pause", "Stop posting a watch, or a whole repository, without deleting it"],
+  ["repo resume", "Start posting a paused watch again"],
   ["repo list", "List watched repositories"],
   ["repo remove", "Stop watching a repository"],
   ["announce", "Post a release, tag, commit or deployment now"],
@@ -552,6 +572,9 @@ function describeSubscription(subscription) {
   }
   if (subscription.title) {
     parts.push(`title "${subscription.title}"`);
+  }
+  if (subscription.paused) {
+    parts.push("paused");
   }
   return parts.join(" · ");
 }
@@ -1092,6 +1115,39 @@ function createCommandHandler({
       return;
     }
 
+    if (subcommand === "pause" || subcommand === "resume") {
+      const paused = subcommand === "pause";
+      const watch = interaction.options.getString("watch");
+      const rows = store.listRepositorySubscriptions(guildId, repository);
+      const targets = watch ? rows.filter((row) => row.watch === watch) : rows;
+      if (targets.length === 0) {
+        await interaction.reply({
+          content: watch
+            ? `**${repository}** has no **${WATCH_NAMES[watch] ?? watch}** watch.`
+            : `**${repository}** isn't being watched.`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const changing = targets.filter((row) => Boolean(row.paused) !== paused);
+      for (const row of changing) {
+        store.updateSubscription(guildId, repository, row.watch, { paused });
+      }
+      const label = (rowsToName) => rowsToName.map((row) => WATCH_NAMES[row.watch] ?? row.watch).join(", ");
+      let content;
+      if (changing.length === 0) {
+        content = paused
+          ? `**${label(targets)}** for **${repository}** ${targets.length === 1 ? "is" : "are"} already paused.`
+          : `**${label(targets)}** for **${repository}** ${targets.length === 1 ? "is" : "are"} already running.`;
+      } else if (paused) {
+        content = `Paused **${label(changing)}** for **${repository}**. Nothing is posted until you run \`/repo resume\`. What happens while it's paused is posted on the next check.`;
+      } else {
+        content = `Resumed **${label(changing)}** for **${repository}**. The next check posts what happened while it was paused.`;
+      }
+      await interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return;
+    }
+
     try {
       if (subcommand === "add") {
         await handleAdd(interaction, repository);
@@ -1508,7 +1564,11 @@ function createCommandHandler({
     ].join("\n");
     const lines = subscriptions.map((subscription) => {
       const checked = subscription.last_checked_at ? `checked ${relativeTime(subscription.last_checked_at)}` : "not checked yet";
-      const state = subscription.last_error ? `⚠️ ${subscription.last_error.slice(0, 200)}` : "✅ OK";
+      const state = subscription.paused
+        ? "paused"
+        : subscription.last_error
+          ? `⚠️ ${subscription.last_error.slice(0, 200)}`
+          : "✅ OK";
       return `• \`${subscription.repository}\` (${subscription.watch ?? "releases"}): ${state}, ${checked}`;
     });
     await sendPages(interaction, paginate(header, lines, `${header}No repositories are being monitored.`));

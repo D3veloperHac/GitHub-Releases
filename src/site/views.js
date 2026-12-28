@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "6";
+const ASSET_VERSION = "7";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -40,6 +40,7 @@ const ICONS = {
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="M8 5.5v13l10-6.5-10-6.5Z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 
 function icon(name) {
@@ -93,17 +94,21 @@ ${data.avatarUrl ? `<meta property="og:image" content="${esc(data.avatarUrl)}">\
 </head>`;
 }
 
-function nav(data, { home = false } = {}) {
+function sectionLinks(home) {
   const anchor = (id) => (home ? `#${id}` : `/#${id}`);
+  return `<a href="${anchor("features")}">Features</a><a href="${anchor("how")}">How it works</a><a href="${anchor("commands")}">Commands</a><a href="${anchor("faq")}">FAQ</a>`;
+}
+
+function nav(data, { home = false } = {}) {
+  const links = sectionLinks(home);
   return `<header class="topbar">
   <div class="wrap topbar-inner">
     <a class="logo" href="/">${avatar(data.avatarUrl, data.botName, "sm")}<span>${esc(data.botName)}</span></a>
-    <nav class="links" aria-label="Sections">
-      <a href="${anchor("features")}">Features</a>
-      <a href="${anchor("how")}">How it works</a>
-      <a href="${anchor("commands")}">Commands</a>
-      <a href="${anchor("faq")}">FAQ</a>
-    </nav>
+    <nav class="links" aria-label="Sections">${links}</nav>
+    <details class="menu">
+      <summary class="btn ghost sm" aria-label="Menu">${icon("menu")}</summary>
+      <nav class="menu-panel" aria-label="Sections">${links}</nav>
+    </details>
     <div class="topbar-actions">
       ${linkButton("Source", data.sourceUrl, { kind: "ghost hide-sm", iconName: "code" })}
       ${linkButton("Dashboard", data.dashboardUrl, { kind: "", iconName: "settings", external: false })}
@@ -268,6 +273,7 @@ function homePage(data) {
     ...(data.verified ? [["Is it a verified app?", "Yes. Discord has verified it, which is what the check mark next to its name in Discord means."]] : []),
     ["Who can set it up?", `People with the Manage Server permission, with slash commands${data.dashboardUrl ? ` or the <a href="${esc(data.dashboardUrl)}">web dashboard</a> (sign in with Discord)` : ""}. Anyone can use <code>/latest</code> to look up a repository's newest release; only they see the answer.`],
     ["Will it ping everyone?", "No. It only pings a role if you pick one for a watch, and never @everyone or @here."],
+    ["Can I silence a repository without deleting it?", "Yes. <code>/repo pause</code> stops posts for one watch or a whole repository, and keeps the settings. <code>/repo resume</code> turns them back on. The next check posts what happened while it was paused. The dashboard has the same buttons."],
     ["What does it store?", 'Only what it needs: channel and role IDs, the repositories you watch and their settings, and what it already announced. It doesn\'t read your messages. See the <a href="/privacy">Privacy Policy</a>.'],
     ["Does it send other messages?", "Very rarely, news about the bot itself, such as new features. Server managers choose where these go, or turn them off, with <code>/channel updates</code>."],
   ];
@@ -275,6 +281,7 @@ function homePage(data) {
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
+      ${data.webhooks ? `<p class="eyebrow">${icon("ping")} Posted within seconds</p>` : ""}
       <h1>${"GitHub releases, posted in your Discord.".split(" ").map((word, index) => `<span style="--i:${index}">${word}</span>`).join(" ")}</h1>
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">

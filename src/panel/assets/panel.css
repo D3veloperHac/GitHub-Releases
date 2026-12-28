@@ -146,6 +146,8 @@ a.server-card:hover > .icon { transform: translateX(5px); color: var(--text); }
 .kind-icon.lg .icon { width: 28px; height: 28px; }
 .watch-info { flex: 1; min-width: 0; }
 .watch-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; }
+.watch-actions { display: flex; gap: 6px; flex: none; }
+.watch-actions form { margin: 0; }
 .watch-head > .btn { flex: none; }
 .watch-title { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 14.5px; min-width: 0; }
 .watch-title .muted { font-size: 13.5px; }

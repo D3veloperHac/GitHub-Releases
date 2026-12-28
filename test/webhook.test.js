@@ -152,3 +152,29 @@ test("checks pause before they use up GitHub's rate limit, and resume when it re
   assert.match(infos.at(-1), /rate limit recovered/);
   assert.equal(poller.status().deferred, 0);
 });
+
+test("a paused watch is not checked, including after a webhook", async () => {
+  const store = createStore(openDatabase(":memory:"));
+  store.setChannel("g", "c");
+  store.addSubscription("g", "o/r", 1, { watch: "releases" });
+  store.updateSubscription("g", "o/r", "releases", { paused: true });
+  let calls = 0;
+  const sent = [];
+  const github = { getNewReleases: async () => { calls += 1; return [release(2, "v2")]; } };
+  const client = {
+    channels: { fetch: async () => ({ id: "c", isTextBased: () => true, send: async () => { sent.push(1); return { id: "m" }; } }) },
+  };
+  const poller = createPoller({ client, store, github, canUsePrivateRepositories: () => true, logger: quiet, coalesceMs: 0 });
+
+  await poller.poll();
+  await poller.notify("o/r", ["releases"]);
+  assert.equal(calls, 0);
+  assert.equal(sent.length, 0);
+  assert.equal(store.getSubscription("g", "o/r", "releases").last_release_id, 1);
+
+  store.updateSubscription("g", "o/r", "releases", { paused: false });
+  await poller.notify("o/r", ["releases"]);
+  assert.equal(calls, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(store.getSubscription("g", "o/r", "releases").last_release_id, 2);
+});

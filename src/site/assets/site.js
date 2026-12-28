@@ -9,6 +9,16 @@ const onScroll = () => topbar?.classList.toggle("scrolled", window.scrollY > 12)
 addEventListener("scroll", onScroll, { passive: true });
 onScroll();
 
+const menu = document.querySelector(".menu");
+if (menu) {
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) menu.open = false;
+  });
+  addEventListener("click", (event) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+}
+
 // Mark the section being read in the menu.
 const links = new Map([...document.querySelectorAll(".links a")].map((link) => [link.hash.slice(1), link]));
 const sections = new IntersectionObserver((entries) => {

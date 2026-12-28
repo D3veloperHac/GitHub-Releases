@@ -253,6 +253,7 @@ function createPanelService({ client, store, guard, githubApp = null, clientId, 
       dmTo: subscription.dm ? recipient(a, subscription.added_by) : null,
       color: colorHex(subscription.color),
       flags,
+      paused: Boolean(subscription.paused),
       lastCheckedAt: subscription.last_checked_at ?? null,
       error: subscription.last_error ?? null,
     };
@@ -572,6 +573,20 @@ function createPanelService({ client, store, guard, githubApp = null, clientId, 
       logChange(a, "watch removed");
       const remaining = store.listRepositorySubscriptions(a.guild.id, subscription.repository).length;
       return `Stopped watching **${WATCH_NAMES[subscription.watch]}** for **${subscription.repository}**.${remaining ? "" : " It has no other watches, so it's no longer watched at all."}`;
+    },
+
+    setPaused(a, watchId, paused) {
+      startChange(a);
+      const subscription = ownWatch(a, watchId);
+      if (Boolean(subscription.paused) === paused) {
+        return paused ? "That watch is already paused." : "That watch is already running.";
+      }
+      store.updateSubscriptionById(subscription.id, { paused });
+      logChange(a, paused ? "watch paused" : "watch resumed");
+      const name = WATCH_NAMES[subscription.watch] ?? subscription.watch;
+      return paused
+        ? `Paused **${name}** for **${subscription.repository}**. Nothing is posted until you resume it. What happens while it's paused is posted on the next check.`
+        : `Resumed **${name}** for **${subscription.repository}**. The next check posts what happened while it was paused.`;
     },
 
     disconnectGitHub(a) {

@@ -6,7 +6,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 
 ## Features
 
-- `/repo add`, `/repo remove`, `/repo settings`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
+- `/repo add`, `/repo remove`, `/repo settings`, `/repo pause`, `/repo resume`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.
 - A web dashboard where server managers sign in with Discord and do the same from the browser: add repositories, change every watch setting, and choose the channel, bot updates and GitHub connection.
 - Watch a repository's **releases**, **deployments** (such as a website going live on GitHub Pages, Vercel, or Netlify), **tags**, **commits** on a branch, new **issues**, merged **pull requests**, and **star milestones** (sent by DM). A repository can have several watches, each with its own settings.
 - Per-watch options: skip pre-releases, ping a role, post to a different channel or by DM, filters (tag patterns like `v*`, issue/PR labels, skip bots and `[skip ci]`/`chore:` commits, releases only with files), a discussion thread under each announcement, a daily or weekly digest instead of one post per item, and a custom colour, title and notes length.
@@ -53,6 +53,8 @@ The bot registers slash commands at startup. Set `DISCORD_GUILD_ID` during devel
 | `/repo add repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases]` | Start watching a repository. Leave out `watch` to tick several watches at once from a menu |
 | `/repo settings repository:owner/name [watch] [branch] [environment] [channel] [ping_role] [prereleases] [filter] [skip_bots] [files_only] [threads] [dm] [digest] [color] [notes] [title] [reset]` | Change a repository's settings, or show them when no options are given |
 | `/repo remove repository:owner/name [watch]` | Stop watching a repository, or just one of its watches |
+| `/repo pause repository:owner/name [watch]` | Stop posting without deleting the watch. Leave out `watch` to pause every watch of the repository |
+| `/repo resume repository:owner/name [watch]` | Start posting again. The next check posts what happened while it was paused |
 | `/repo list` | List this server's monitored repositories and their settings |
 | `/announce repository:owner/name [watch] [version] [prereleases] [ping_role]` | Post now. `watch` picks a release (default), tag, the latest commit, or the latest successful deployment. `version` is a release or tag name, or `latest` (the default); `latest` skips pre-releases unless `prereleases` is true |
 | `/latest repository:owner/name [prereleases]` | Show the latest release with download buttons, only to you. Anyone can use it |
@@ -104,7 +106,7 @@ At `/dashboard`, anyone with the **Manage Server** permission signs in with Disc
 
 - **Your servers:** the servers you can manage. Servers without the bot get an "Add" button that invites it straight to that server.
 - **A server:** its watched repositories, an "Add a repository" form (pick several kinds at once, a channel, a ping role, branch, environment and pre-releases), the announcement channel, where bot updates go, and its GitHub connection (connect, change or disconnect).
-- **A watch:** every `/repo settings` option: channel, ping role, DM, thread, branch or environment, filter, pre-releases, files only, skip bots, digest, notes, colour and title. Or remove it.
+- **A watch:** every `/repo settings` option: channel, ping role, DM, thread, branch or environment, filter, pre-releases, files only, skip bots, digest, notes, colour and title. Pause or resume it, or remove it.
 
 It uses the same checks as the slash commands. Before showing or changing a server, the bot asks Discord itself whether you have Manage Server there (Discord's server list alone isn't trusted), and asks again for every change. You can only pick channels you can see and post in, and roles you're allowed to ping. Forms only work from the dashboard itself.
 
