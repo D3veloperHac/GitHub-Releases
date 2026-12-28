@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "8";
+const ASSET_VERSION = "9";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',

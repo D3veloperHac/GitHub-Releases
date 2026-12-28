@@ -1,6 +1,6 @@
 // HTML for the admin dashboard. Everything shown is escaped with esc().
 
-const ASSET_VERSION = "5";
+const ASSET_VERSION = "6";
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
