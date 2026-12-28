@@ -1,5 +1,8 @@
 /* GitHub Releases public site */
 @font-face { font-family: Onest; src: url("onest.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Noto Sans"; src: url("noto-sans-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Noto Sans"; src: url("noto-sans-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Noto Sans"; src: url("noto-sans-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
 
 :root {
   color-scheme: dark;
@@ -112,36 +115,40 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 .eyebrow { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 16px; padding: 5px 12px 5px 9px; border-radius: 99px; border: 1px solid rgba(107, 120, 255, 0.4); background: var(--accent-soft); color: #d5d9ff; font-size: 13px; font-weight: 620; letter-spacing: 0.01em; }
 .eyebrow .icon { width: 15px; height: 15px; }
 
-/* Discord posts */
-.discord, .feed-window { background: #1a1b1f; border: 1px solid #2b2c33; border-radius: 16px; }
-.discord { padding: 22px 20px; }
-.post { display: flex; gap: 14px; font-family: "gg sans", var(--sans); color: #dbdee1; font-size: 15px; line-height: 1.45; }
-.discord-bar { height: 50px; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 18px; border-bottom: 1px solid #2b2c33; color: #f2f3f5; font-weight: 600; }
-.discord-bar > .icon { color: #80848e; }
-.discord-body { min-width: 0; flex: 1; }
-.discord-head { display: flex; align-items: center; gap: 6px; }
-.discord-head strong { color: #f2f3f5; font-weight: 600; }
-.app-tag { display: inline-flex; align-items: center; gap: 2px; background: #5865f2; color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
-.app-tag .icon { width: 11px; height: 11px; stroke-width: 3.4; }
-.discord-time { color: #949ba4; font-size: 12px; margin-left: 2px; }
-.discord-text { padding: 2px 0; }
-.mention { background: rgba(88, 101, 242, 0.3); color: #c9cdfb; border-radius: 4px; padding: 0 3px; font-weight: 500; }
-.discord-card { background: #242529; border: 1px solid #35363c; border-left: 4px solid var(--k); border-radius: 8px; padding: 12px 16px 14px; margin-top: 5px; max-width: 540px; transition: border-color 0.35s; }
-.dc-sub { color: #a2a8b1; font-size: 12.5px; }
-.dc-title { color: #4cb8ff; font-size: 18px; font-weight: 650; line-height: 1.3; margin: 1px 0 2px; }
-.dc-notes { font-size: 14px; border-top: 1px solid #38393f; margin-top: 10px; padding-top: 10px; }
-.dc-notes strong { color: #f2f3f5; }
-.dc-notes ul { margin: 3px 0 0; padding-left: 20px; list-style: disc; }
-.dc-notes code, .dc-sub code { background: #17181b; border-color: #17181b; color: #dbdee1; }
-.dc-by { color: #a2a8b1; }
+/* Discord posts. Colours and type match Discord's dark theme. gg sans is
+   Discord's own font and isn't available to ship, so this uses Noto Sans,
+   which is the fallback Discord itself specifies. */
+.discord, .feed { font-family: "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.discord, .feed-window { background: #313338; border: 1px solid #26272d; border-radius: 16px; }
+.discord { padding: 16px; }
+.post { display: flex; align-items: flex-start; gap: 16px; color: #dbdee1; font-size: 16px; line-height: 1.375; }
+.post > .avatar { margin-top: 1px; }
+.discord-bar { height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 16px; border-bottom: 1px solid #26272d; color: #f2f3f5; font-size: 16px; font-weight: 600; }
+.discord-bar > .icon { color: #80848e; width: 22px; height: 22px; }
+.discord-body { min-width: 0; flex: 1; padding-top: 1px; }
+.discord-head { display: flex; align-items: center; gap: 4px; line-height: 1.375; }
+.discord-head strong { color: #f2f3f5; font-size: 16px; font-weight: 500; }
+.app-tag { display: inline-flex; align-items: center; gap: 1px; height: 15px; margin-left: 2px; background: #5865f2; color: #fff; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; padding: 0 4px; border-radius: 3px; }
+.app-tag .icon { width: 10px; height: 10px; stroke-width: 3.2; }
+.discord-time { color: #949ba4; font-size: 12px; font-weight: 400; margin-left: 4px; }
+.discord-text { padding: 2px 0 0; }
+.mention { background: rgba(88, 101, 242, 0.3); color: #dee0fc; border-radius: 3px; padding: 0 2px; font-weight: 500; }
+.discord-card { background: #2b2d31; border: 1px solid #1e1f22; border-left: 4px solid var(--k, #00a8fc); border-radius: 4px; padding: 8px 16px 16px 12px; margin-top: 4px; max-width: 432px; transition: border-color 0.35s; }
+.dc-sub { color: #b5bac1; font-size: 12px; line-height: 1.25; }
+.dc-title { color: #00a8fc; font-size: 16px; font-weight: 600; line-height: 1.375; margin: 2px 0 0; }
+.dc-notes { font-size: 14px; line-height: 1.3; border-top: 1px solid #3f4147; margin-top: 8px; padding-top: 8px; }
+.dc-notes strong { color: #f2f3f5; font-weight: 600; }
+.dc-notes ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.dc-notes code, .dc-sub code, .discord code, .feed code { font-family: Consolas, "Liberation Mono", ui-monospace, monospace; font-size: 0.85em; background: #1e1f22; border: 0; border-radius: 3px; color: #dbdee1; padding: 0 2px; }
+.dc-by { color: #b5bac1; }
 .dc-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.dc-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; background: #3b3d44; color: #fff; font-size: 13.5px; font-weight: 500; }
-.dc-btn .icon { width: 14px; height: 14px; opacity: 0.85; }
+.dc-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 16px; border-radius: 4px; background: #4e5058; color: #fff; font-size: 14px; font-weight: 500; }
+.dc-btn .icon { width: 16px; height: 16px; opacity: 0.9; }
 
 /* The live channel */
 .feed { position: relative; margin: 0; height: 600px; animation: rise 0.9s 0.15s var(--ease) backwards; }
 .feed-window { height: 100%; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.65); }
-.feed-input { margin: 0 16px 16px; height: 42px; border-radius: 9px; background: #242529; color: #7e838c; font-size: 14px; display: flex; align-items: center; padding: 0 14px; }
+.feed-input { margin: 0 16px 16px; height: 44px; border-radius: 8px; background: #383a40; color: #6d6f78; font-size: 16px; display: flex; align-items: center; padding: 0 16px; }
 .feed-toggle { margin-left: auto; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: #949ba4; cursor: pointer; display: grid; place-items: center; }
 .feed-toggle[hidden] { display: none; }
 .feed-toggle:hover { color: #fff; background: #2b2c33; }
@@ -229,9 +236,9 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 .custom:has([value="pink"]:checked) .post { --k: #e26aa8; }
 .custom:has([value="orange"]:checked) .post { --k: #f0883e; }
 .custom:has([value="teal"]:checked) .post { --k: #2dbfa9; }
-.dc-thread { margin: 10px 0 0 18px; padding: 10px 14px; border-radius: 8px; background: #242529; max-width: 380px; font-size: 14px; }
+.dc-thread { margin: 8px 0 0 0; padding: 8px 12px; border-radius: 4px; background: #2b2d31; max-width: 380px; font-size: 14px; }
 .dc-thread strong { color: #f2f3f5; font-weight: 600; margin-right: 8px; }
-.dc-thread span { color: #4cb8ff; font-size: 13px; }
+.dc-thread span { color: #00a8fc; font-size: 13px; }
 .dc-thread p { color: #a2a8b1; }
 .extras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 32px 40px; margin: 64px 0 0; }
 .extras > div { grid-column: span 2; }
@@ -359,9 +366,8 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
   .hero-grid { padding-top: 36px; }
   .feed { height: 520px; }
   .feed-list > li { padding: 8px 12px; }
-  .post { gap: 0; }
-  .post > .avatar { display: none; }
-  .discord { padding: 16px 14px; }
+  .post { gap: 12px; }
+  .discord { padding: 16px 12px; }
     .sections > section { padding: 52px 0; }
   .steps { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 30px; }
   .steps li { padding-left: 46px; }

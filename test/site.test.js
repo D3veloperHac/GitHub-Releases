@@ -51,7 +51,7 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
 
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/, "nothing inline, which the policy would block");
 
-  for (const [path, type] of [["/assets/site.js", /javascript/], ["/assets/motion.js", /javascript/], ["/assets/onest.woff2", /font\/woff2/]]) {
+  for (const [path, type] of [["/assets/site.js", /javascript/], ["/assets/motion.js", /javascript/], ["/assets/onest.woff2", /font\/woff2/], ["/assets/noto-sans-400.woff2", /font\/woff2/], ["/assets/noto-sans-500.woff2", /font\/woff2/], ["/assets/noto-sans-600.woff2", /font\/woff2/]]) {
     const asset = await fetch(url + path);
     assert.equal(asset.status, 200, path);
     assert.match(asset.headers.get("content-type"), type);

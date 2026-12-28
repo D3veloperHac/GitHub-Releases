@@ -29,6 +29,9 @@ const ASSETS = {
   "/assets/site.js": { type: "text/javascript; charset=utf-8", body: readAsset("site.js") },
   "/assets/motion.js": { type: "text/javascript; charset=utf-8", body: readAsset("motion.js") },
   "/assets/onest.woff2": { type: "font/woff2", body: readAsset("onest.woff2") },
+  "/assets/noto-sans-400.woff2": { type: "font/woff2", body: readAsset("noto-sans-400.woff2") },
+  "/assets/noto-sans-500.woff2": { type: "font/woff2", body: readAsset("noto-sans-500.woff2") },
+  "/assets/noto-sans-600.woff2": { type: "font/woff2", body: readAsset("noto-sans-600.woff2") },
 };
 
 const DOCUMENTS = { "/terms": "TERMS.md", "/privacy": "PRIVACY.md" };
