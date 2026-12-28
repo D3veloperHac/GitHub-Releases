@@ -109,8 +109,11 @@ function createSite({ getData, log = console }) {
       } catch (error) {
         log.error(`Couldn't build the page ${pathname}: ${error.message}`);
         if (!response.headersSent) {
-          response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-          response.end("Couldn't build the page.");
+          sendHtml(request, response, 500, views.messagePage(
+            "This page didn't load",
+            "Building it failed on our side. Nothing you did caused it.",
+            { ok: false, link: { href: pathname || "/", label: "Try again" } },
+          ));
         }
       }
     },

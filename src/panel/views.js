@@ -5,7 +5,7 @@ const { icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION: SITE_VER
 const { POSTS, REPO } = require("../site/posts");
 const { WATCH_TYPES, WATCH_LABELS, WATCH_DESCRIPTIONS } = require("../commands");
 
-const ASSET_VERSION = "5";
+const ASSET_VERSION = "6";
 
 const KIND_NAMES = {
   releases: "Releases",
@@ -61,7 +61,7 @@ function csrfField(ctx) {
 
 function notice(item) {
   if (!item) return "";
-  return `<div class="notice ${item.ok ? "ok" : "bad"}" role="status">${icon(item.ok ? "check" : "alert")}<p>${rich(item.text)}</p></div>`;
+  return `<div class="notice ${item.ok ? "ok" : "bad"}" role="${item.ok ? "status" : "alert"}">${icon(item.ok ? "check" : "alert")}<p>${rich(item.text)}</p></div>`;
 }
 
 function layout(ctx, { title, body, bodyClass = "" }) {
@@ -147,7 +147,7 @@ function serversPage(servers, ctx) {
   const ready = servers.filter((server) => server.botIn);
   const invite = servers.filter((server) => !server.botIn);
   const empty = servers.length === 0
-    ? `<div class="empty">${icon("grid")}<h2>No servers to show</h2><p class="muted">You need the Manage Server permission in a server to set the bot up there. If you just got it, refresh the list.</p></div>`
+    ? `<div class="empty">${icon("grid")}<h2>No servers you can manage</h2><p class="muted">Discord didn't return a server where you have Manage Server. If you were just given that permission, refresh the list.</p><a class="btn" href="/dashboard?refresh=1">${icon("refresh")}<span>Refresh</span></a></div>`
     : "";
   const body = `
 <section class="dash-head">
@@ -249,7 +249,7 @@ function watchRow(server, watch, serverChannel, ctx) {
         </div>
       </div>
       <div class="chips">${chips.join("")}</div>
-      ${watch.error ? `<p class="watch-error">${icon("alert")}<span>${esc(watch.error)}</span></p>` : ""}
+      ${watch.error ? `<p class="watch-error">${icon("alert")}<span>${esc(watch.error)} Other watches on this server are still checked.</span></p>` : ""}
     </div>
   </li>`;
 }
@@ -303,7 +303,7 @@ function addForm(server, ctx) {
         <input name="environment" value="${esc(draft.environment ?? "")}" placeholder="All environments, or e.g. production" maxlength="100" autocomplete="off" spellcheck="false">
       </label>
     </div>
-    <label class="check when-releases"><input type="checkbox" name="prereleases"${draft.prereleases === false ? "" : " checked"}><span>Announce pre-releases, such as betas</span></label>
+    <label class="check when-releases"><input type="checkbox" name="prereleases"${draft.prereleases === false ? "" : " checked"}><span class="switch" aria-hidden="true"></span><span>Announce pre-releases, such as betas</span></label>
     <div class="form-foot">
       <p class="muted small">Only new activity is announced, not what's already there.</p>
       <button class="btn primary" type="submit">${icon("plus")}<span>Add repository</span></button>
@@ -325,7 +325,7 @@ function serverPage(server, ctx) {
         <div class="repo-head">${repositoryLink(group.repository)}<span class="muted small">${esc(plural(group.watches.length, "watch", "watches"))}</span></div>
         <ul class="watch-rows">${group.watches.map((watch) => watchRow(server, watch, server.channel, ctx)).join("")}</ul>
       </div>`).join("")
-    : `<div class="empty small-empty">${icon("releases")}<h3>Nothing watched yet</h3><p class="muted">Add a repository above to start announcing its releases.</p></div>`;
+    : `<div class="empty small-empty">${icon("releases")}<h3>Nothing watched yet</h3><p class="muted">This server has the bot, and no repositories. Add one above. Only new activity is posted.</p></div>`;
   const pills = [
     `<span class="pill">${esc(plural(server.counts.repositories, "repository", "repositories"))}</span>`,
     `<span class="pill">${esc(plural(server.counts.watches, "watch", "watches"))}</span>`,

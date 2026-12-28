@@ -112,8 +112,6 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
-.eyebrow { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 16px; padding: 5px 12px 5px 9px; border-radius: 99px; border: 1px solid rgba(107, 120, 255, 0.4); background: var(--accent-soft); color: #d5d9ff; font-size: 13px; font-weight: 620; letter-spacing: 0.01em; }
-.eyebrow .icon { width: 15px; height: 15px; }
 
 /* Discord posts. Colours and type match Discord's dark theme. gg sans is
    Discord's own font and isn't available to ship, so this uses Noto Sans,
@@ -181,6 +179,9 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--panel-3); 
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--k); }
 .chart + p { margin-top: 14px; }
+.chart-empty { padding: 28px 22px; border: 1px dashed var(--line-2); border-radius: 16px; background: rgba(19, 22, 29, 0.55); }
+.chart-empty strong { display: block; margin-bottom: 4px; }
+.commands li span, .extras dd, .tally, .dc-title, .chart-empty { overflow-wrap: anywhere; }
 
 /* Pick a kind */
 .kinds { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 56px; align-items: start; }

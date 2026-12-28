@@ -72,10 +72,11 @@ test("the verified check mark only shows for a verified app", async (t) => {
   assert.match(verified, /Is it a verified app\?/);
 });
 
-test("home page hides an empty chart", async (t) => {
+test("home page explains a fortnight with no announcements", async (t) => {
   const { url } = await start(t, { data: { days: [] } });
   const html = await (await fetch(url + "/")).text();
-  assert.doesNotMatch(html, /Announcements, last 14 days/);
+  assert.match(html, /No announcements in the last 14 days/);
+  assert.doesNotMatch(html, /class="bars"/);
 });
 
 test("terms and privacy pages come from the repository's documents", async (t) => {
@@ -129,7 +130,7 @@ test("the dashboard is linked from the site only when it's on", async (t) => {
   assert.doesNotMatch(await (await fetch(off.url + "/")).text(), /href="\/dashboard"/);
   const on = await start(t, { data: { dashboardUrl: "/dashboard" } });
   const html = await (await fetch(on.url + "/")).text();
-  assert.match(html, /<a class="btn " href="\/dashboard"><svg/, "in the top bar, opened in the same tab");
+  assert.match(html, /<a class="btn ghost" href="\/dashboard"><svg/, "in the top bar, opened in the same tab");
   assert.match(html, /Open the dashboard/);
   assert.match(html, /web dashboard/);
 });
@@ -173,7 +174,7 @@ test("the home page says posts are instant when webhooks are on", async (t) => {
   const html = await (await fetch(url + "/")).text();
   assert.match(html, /Usually within a few seconds/);
   assert.match(html, /every 5 minutes catches anything a notification misses/);
-  assert.match(html, /Posted within seconds/);
+  assert.doesNotMatch(html, /Posted within seconds/);
   assert.match(html, /class="menu"/);
   assert.match(html, /\/repo pause/);
 });

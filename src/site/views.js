@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "11";
+const ASSET_VERSION = "12";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -119,7 +119,7 @@ function nav(data, { home = false } = {}) {
     </details>
     <div class="topbar-actions">
       ${linkButton("Source", data.sourceUrl, { kind: "ghost hide-sm", iconName: "code" })}
-      ${linkButton("Dashboard", data.dashboardUrl, { kind: "", iconName: "settings", external: false })}
+      ${linkButton("Dashboard", data.dashboardUrl, { kind: "ghost", iconName: "settings", external: false })}
       ${addButton(data, { direct: data.directAdd })}
     </div>
   </div>
@@ -250,18 +250,21 @@ const CHART_KINDS = ["releases", "deployments", "tags", "commits", "issues", "pu
 const KIND_LABELS = { releases: "Releases", deployments: "Deployments", tags: "Tags", commits: "Commits", issues: "Issues", pulls: "Pull requests", stars: "Stars", digest: "Digests" };
 
 function activityChart(days) {
-  const total = days.reduce((sum, day) => sum + day.total, 0);
-  if (total === 0) return "";
-  const max = Math.max(1, ...days.map((day) => day.total));
-  const columns = days.map((day, index) => {
+  const rows = Array.isArray(days) ? days : [];
+  const total = rows.reduce((sum, day) => sum + day.total, 0);
+  if (total === 0) {
+    return `<div class="chart-empty"><strong>No announcements in the last 14 days</strong><p class="muted small">When a watched repository ships something, the days fill in here.</p></div>`;
+  }
+  const max = Math.max(1, ...rows.map((day) => day.total));
+  const columns = rows.map((day, index) => {
     const label = new Date(day.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     const kinds = CHART_KINDS.filter((kind) => day.counts[kind]);
     const tooltip = `${label}: ${day.total} announcement${day.total === 1 ? "" : "s"}`;
     const segments = kinds.map((kind) => `<i class="k-${kind}" style="flex:${day.counts[kind]} 1 0"></i>`).join("");
-    const show = (days.length - 1 - index) % 3 === 0;
+    const show = (rows.length - 1 - index) % 3 === 0;
     return `<div class="bar-col" data-tip="${esc(tooltip)}" style="--i:${index}"><div class="bar" style="height:${((day.total / max) * 100).toFixed(1)}%">${segments}</div>${show ? `<span>${esc(label)}</span>` : ""}</div>`;
   }).join("");
-  const used = CHART_KINDS.filter((kind) => days.some((day) => day.counts[kind]));
+  const used = CHART_KINDS.filter((kind) => rows.some((day) => day.counts[kind]));
   return `<div class="chart">
     <div class="bars" role="img" aria-label="${num(total)} announcements in the last 14 days">${columns}</div>
     <div class="legend"><strong>Announcements, last 14 days</strong>${used.map((kind) => `<span class="k-${kind}"><i></i>${esc(KIND_LABELS[kind])}</span>`).join("")}</div>
@@ -291,7 +294,6 @@ function homePage(data) {
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      ${data.webhooks ? `<p class="eyebrow">${icon("ping")} Posted within seconds</p>` : ""}
       <h1>${"GitHub releases, posted in your Discord.".split(" ").map((word, index) => `<span style="--i:${index}">${word}</span>`).join(" ")}</h1>
       <p class="lead">Watch any repository and get a clean post with release notes and download buttons as soon as something ships.</p>
       <div class="cta">

@@ -93,13 +93,46 @@ function preview(form) {
 }
 
 // Buttons show they're working, and a double click doesn't send a form twice.
+// The spinner waits a moment so a fast save doesn't flicker.
 addEventListener("submit", (event) => {
   const form = event.target;
   if (form.dataset.sent) return event.preventDefault();
   form.dataset.sent = "1";
-  event.submitter?.setAttribute("aria-busy", "true");
+  const button = event.submitter;
+  if (button) setTimeout(() => button.setAttribute("aria-busy", "true"), 280);
 });
+for (const link of document.querySelectorAll('a[href*="refresh=1"]')) {
+  link.addEventListener("click", () => setTimeout(() => link.setAttribute("aria-busy", "true"), 280));
+}
 addEventListener("pageshow", () => {
   for (const form of document.forms) delete form.dataset.sent;
   for (const button of document.querySelectorAll("[aria-busy]")) button.removeAttribute("aria-busy");
 });
+
+// Repository names are checked when the field is left, and the message goes
+// away as soon as the text is valid again. A failed save keeps what was typed.
+const repositoryPattern = /^(?:https?:\/\/github\.com\/)?[^\s/]+\/[^\s/]+?\/?(?:\.git)?$/i;
+for (const input of document.querySelectorAll('input[name="repository"]')) {
+  const show = (message) => {
+    input.setAttribute("aria-invalid", message ? "true" : "false");
+    let note = input.parentElement.querySelector(".field-error");
+    if (!message) {
+      note?.remove();
+      return;
+    }
+    if (!note) {
+      note = document.createElement("small");
+      note.className = "field-error";
+      input.after(note);
+    }
+    note.textContent = message;
+  };
+  const check = () => {
+    const value = input.value.trim();
+    show(value && !repositoryPattern.test(value) ? "Use owner/name, such as nodejs/node." : "");
+  };
+  input.addEventListener("blur", check);
+  input.addEventListener("input", () => {
+    if (input.getAttribute("aria-invalid") === "true") check();
+  });
+}
