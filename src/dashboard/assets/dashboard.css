@@ -266,7 +266,7 @@ input[type="text"], input[type="search"], input[type="password"], input[type="ur
   background: #0f1217; color: var(--text); font: inherit;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
-input:focus, textarea:focus, select:focus, .btn:focus-visible, .chip:focus-visible, .nav a:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input:focus, textarea:focus, select:focus, .btn:focus, .btn:focus-visible, .chip:focus-visible, .nav a:focus, .nav a:focus-visible { outline: none; border-color: var(--accent); box-shadow: none; }
 textarea { min-height: 190px; resize: vertical; line-height: 1.55; }
 ::placeholder { color: #5d6576; }
 .field { display: block; margin-bottom: 14px; }
@@ -279,7 +279,7 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.55; }
 .segmented span { display: flex; flex-direction: column; gap: 1px; height: 100%; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: #0f1217; transition: border-color 0.12s, background 0.12s; }
 .segmented small { color: var(--muted); font-size: 12px; }
 .segmented input:checked + span { border-color: var(--accent); background: var(--accent-soft); }
-.segmented input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
+.segmented input:focus-visible + span { box-shadow: none; }
 .color-field { display: flex; gap: 8px; }
 .color-field input[type="color"] { width: 40px; height: 38px; padding: 3px; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: #0f1217; cursor: pointer; flex: none; }
 .composer-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }

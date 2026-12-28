@@ -177,7 +177,7 @@ input[type="text"], input:not([type]), select { width: 100%; height: 40px; paddi
 select { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237f8798' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 16px; cursor: pointer; }
 select option, select optgroup { background: #161a22; color: var(--text); }
 input::placeholder { color: #5f6778; }
-input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(107, 120, 255, 0.2); }
+input:focus, select:focus { outline: none; border-color: var(--accent); }
 input:invalid:not(:placeholder-shown) { border-color: rgba(242, 107, 99, 0.6); }
 .field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 .field-row .field.wide, .field-row.single .field { grid-column: 1 / -1; }
@@ -212,7 +212,7 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 .kind-pick .tick .icon { width: 14px; height: 14px; }
 .kind-pick:has(input:checked) { border-color: color-mix(in srgb, var(--k) 55%, transparent); background: color-mix(in srgb, var(--k) 8%, var(--bg-2)); }
 .kind-pick:has(input:checked) .tick { background: var(--k); border-color: var(--k); color: #0c0e13; }
-.kind-pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kind-pick:has(input:focus-visible) { border-color: var(--accent); }
 .add-form:not(:has(input[value="commits"]:checked)) .when-commits,
 .add-form:not(:has(input[value="deployments"]:checked)) .when-deployments,
 .add-form:not(:has(input[value="releases"]:checked)) .when-releases { display: none; }
@@ -257,7 +257,7 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 :is(.toggle, .check) input:checked + .switch { background: var(--accent-strong); border-color: var(--accent-strong); }
 :is(.toggle, .check) input:checked + .switch::after { background: #fff; }
 :is(.toggle, .check):not(:active) input:checked + .switch::after { transform: translateX(15px); }
-:is(.toggle, .check) input:focus-visible + .switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.toggle, .check) input:focus-visible + .switch { border-color: var(--accent); }
 .toggle-text { display: flex; flex-direction: column; min-width: 0; }
 .toggle-text strong { font-size: 14px; font-weight: 600; }
 .toggle-text small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
