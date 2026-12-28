@@ -1,6 +1,23 @@
 // Motion for the public site. Everything also works without this file.
 import { animate, inView, spring, stagger } from "./motion.js?v=15.0.3";
 
+// Example posts show the visitor's clock. The locale picks 12-hour or 24-hour.
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+function stampTimes(root = document) {
+  const now = new Date();
+  const text = clock.format(now);
+  const iso = now.toISOString();
+  for (const node of root.querySelectorAll(".discord-time")) {
+    node.dateTime = iso;
+    node.textContent = text;
+  }
+}
+stampTimes();
+setInterval(stampTimes, 15_000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) stampTimes();
+});
+
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const soft = { type: spring, bounce: 0.18, duration: 0.8 };
 
@@ -95,6 +112,7 @@ if (feed) {
   function arrive() {
     const post = waiting.shift();
     list.append(post);
+    stampTimes(post);
     // Posts already there slide up to make room, then the new one lands.
     const older = [...list.children].slice(0, -1);
     if (!still) {

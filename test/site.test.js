@@ -42,6 +42,8 @@ test("home page shows the bot, live numbers and links, escaped", async (t) => {
   assert.match(html, /<link rel="canonical" href="https:\/\/bot\.example\.com\/">/);
   assert.match(html, /<strong data-count>1,234<\/strong> servers follow <strong data-count>30<\/strong> repositories/);
   assert.match(html, /<strong data-count>57<\/strong> announcements this week/);
+  assert.match(html, /<time class="discord-time"><\/time>/, "the clock is filled in by the browser");
+  assert.doesNotMatch(html, />14:02</);
   assert.match(html, /href="\/install"/);
   assert.doesNotMatch(html, /discord\.com\/oauth2/, "the home page sends people to the install page first");
   assert.match(html, /Watch a &lt;repository&gt;/);

@@ -2,6 +2,22 @@
 // buttons. Every form also works without this file.
 import { animate, spring } from "/assets/motion.js?v=15.0.3";
 
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+function stampTimes() {
+  const now = new Date();
+  const text = clock.format(now);
+  const iso = now.toISOString();
+  for (const node of document.querySelectorAll(".discord-time")) {
+    node.dateTime = iso;
+    node.textContent = text;
+  }
+}
+stampTimes();
+setInterval(stampTimes, 15_000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) stampTimes();
+});
+
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Whether anything in a form differs from what's saved. */

@@ -3,7 +3,7 @@
 const { esc } = require("./markdown");
 const { POSTS, REPO } = require("./posts");
 
-const ASSET_VERSION = "10";
+const ASSET_VERSION = "11";
 
 const ICONS = {
   releases: '<path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
@@ -165,7 +165,7 @@ function discordPost(data, kind, { ping = "", title = "", notes = "", extra = ""
   return `<div class="post k-${kind}">
     ${avatar(data.avatarUrl, data.botName, "md")}
     <div class="discord-body">
-      <div class="discord-head"><strong>${esc(data.botName)}</strong><span class="app-tag">${data.verified ? icon("check") : ""}APP</span><span class="discord-time">14:02</span></div>
+      <div class="discord-head"><strong>${esc(data.botName)}</strong><span class="app-tag">${data.verified ? icon("check") : ""}APP</span><time class="discord-time"></time></div>
       ${mention}
       <div class="discord-card">
         <div class="dc-sub">${REPO}</div>

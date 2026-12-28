@@ -5,7 +5,7 @@ const { icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION: SITE_VER
 const { POSTS, REPO } = require("../site/posts");
 const { WATCH_TYPES, WATCH_LABELS, WATCH_DESCRIPTIONS } = require("../commands");
 
-const ASSET_VERSION = "4";
+const ASSET_VERSION = "5";
 
 const KIND_NAMES = {
   releases: "Releases",
