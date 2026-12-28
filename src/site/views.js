@@ -261,7 +261,9 @@ function homePage(data) {
   const commands = (data.commands ?? []).map(([name, description]) => `<li><code>/${esc(name)}</code><span>${esc(description)}</span></li>`).join("");
   const faq = [
     ["Is it free?", `Yes. ${esc(data.botName)} is free and open source${data.sourceUrl ? `, and you can <a href="${esc(data.sourceUrl)}" rel="noreferrer" target="_blank">read the code or host it yourself</a>` : ""}.`],
-    ["How quickly are things posted?", `The bot checks every repository every ${minutes} minute${minutes === 1 ? "" : "s"}, so a new release shows up within about ${minutes} minute${minutes === 1 ? "" : "s"}.`],
+    ["How quickly are things posted?", data.webhooks
+      ? `Usually within a few seconds. GitHub tells the bot the moment something happens, and a check every ${minutes} minute${minutes === 1 ? "" : "s"} catches anything a notification misses.`
+      : `The bot checks every repository every ${minutes} minute${minutes === 1 ? "" : "s"}, so a new release shows up within about ${minutes} minute${minutes === 1 ? "" : "s"}.`],
     ["Can it watch private repositories?", "Yes. A server manager runs <code>/github connect</code> and installs a read-only GitHub App on only the repositories they choose. Other servers can never see them."],
     ...(data.verified ? [["Is it a verified app?", "Yes. Discord has verified it, which is what the check mark next to its name in Discord means."]] : []),
     ["Who can set it up?", `People with the Manage Server permission, with slash commands${data.dashboardUrl ? ` or the <a href="${esc(data.dashboardUrl)}">web dashboard</a> (sign in with Discord)` : ""}. Anyone can use <code>/latest</code> to look up a repository's newest release; only they see the answer.`],

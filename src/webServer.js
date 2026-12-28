@@ -2,6 +2,7 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const { serveAsset } = require("./site");
 const { messagePage } = require("./site/views");
+const { handleGitHubWebhook, WEBHOOK_PATH } = require("./webhook");
 
 const VOTE_PATH = "/votes/discordbotlist";
 const BASE_HEADERS = {
@@ -22,9 +23,10 @@ function sameSecret(given, expected) {
  *  - /dashboard           the dashboard for server managers (src/panel), when Discord sign-in is set up
  *  - /admin               the admin dashboard (src/dashboard), when a password is set
  *  - /github/setup        where GitHub sends people after /github connect
+ *  - POST /github/webhook     GitHub telling the bot a watched repository changed
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks
  */
-function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, panel = null, site = null, brand = {}, githubSetupPath = null, onGitHubSetup = null, log = console }) {
+function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard = null, panel = null, site = null, brand = {}, githubSetupPath = null, onGitHubSetup = null, githubWebhook = null, log = console }) {
   const server = http.createServer((request, response) => {
     log.trace?.(`Web ${request.method} ${request.url?.split("?")[0]} from ${request.socket.remoteAddress ?? "unknown"}`);
     for (const [name, value] of Object.entries(BASE_HEADERS)) {
@@ -59,6 +61,9 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
         });
       return;
     }
+    if (githubWebhook && path === WEBHOOK_PATH) {
+      return handleGitHubWebhook(request, response, { ...githubWebhook, log });
+    }
     if (path === VOTE_PATH && voteSecret) {
       return handleVote(request, response, finish, { voteSecret, onVote, log });
     }
@@ -90,6 +95,7 @@ function startWebServer({ port, voteSecret = null, onVote = () => {}, dashboard 
     if (panel) parts.push("dashboard at /dashboard");
     if (dashboard) parts.push("admin at /admin");
     if (onGitHubSetup) parts.push(`GitHub setup at ${githubSetupPath}`);
+    if (githubWebhook) parts.push(`GitHub webhooks at ${WEBHOOK_PATH}`);
     if (voteSecret) parts.push(`votes at ${VOTE_PATH}`);
     log.info(`Web server on port ${server.address().port}: ${parts.join(", ")}.`);
   });
@@ -127,4 +133,4 @@ function handleVote(request, response, finish, { voteSecret, onVote, log }) {
   });
 }
 
-module.exports = { startWebServer, VOTE_PATH };
+module.exports = { startWebServer, VOTE_PATH, WEBHOOK_PATH };

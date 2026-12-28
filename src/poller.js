@@ -249,6 +249,10 @@ function createPoller({
   canUsePrivateRepositories = () => false,
   // The GitHub client for a server: its own GitHub App connection, or the bot's.
   githubFor = () => baseGitHub,
+  // True when GITHUB_WEBHOOK_SECRET is set, so /status can say delivery is instant.
+  webhooks = false,
+  // How long to wait for more events for the same watch before checking it once.
+  coalesceMs = 250,
 }) {
   // Whether each repository is private, rechecked hourly, so a repository that
   // turns private stops being announced in servers that may not see it.
@@ -280,7 +284,34 @@ function createPoller({
   }
 
   let currentPoll = null;
-  const status = { lastPollStartedAt: null, lastPollFinishedAt: null };
+  const status = {
+    lastPollStartedAt: null,
+    lastPollFinishedAt: null,
+    deferred: 0,
+    webhookDeliveries: 0,
+    lastWebhookAt: null,
+    webhooks,
+  };
+  const locks = new Map();
+  const coalesce = new Map();
+  let ratePaused = false;
+  let stopped = false;
+
+  // Different repositories are checked a few at a time. Leave a little of
+  // GitHub's budget, so a busy check can't spend the account into a 403.
+  const CONCURRENCY = 4;
+  const RATE_RESERVE = 50;
+
+  function clientForGuild(guildId) {
+    return githubFor(guildId) ?? baseGitHub;
+  }
+
+  function rateBlocked(githubClient) {
+    const rate = typeof githubClient?.rateLimit === "function" ? githubClient.rateLimit() : null;
+    if (!rate || rate.remaining === null || rate.remaining === undefined) return false;
+    if (!(rate.resetAt > Date.now())) return false;
+    return rate.remaining < RATE_RESERVE;
+  }
 
   function poll() {
     if (!currentPoll) {
@@ -290,8 +321,30 @@ function createPoller({
         sharedClients = new Map();
         try {
           const subscriptions = store.listAllSubscriptions();
-          for (const subscription of subscriptions) {
-            await pollSubscription(subscription);
+          const queue = subscriptions.slice();
+          let deferred = 0;
+          const worker = async () => {
+            let subscription = queue.shift();
+            while (subscription && !stopped) {
+              if (rateBlocked(clientForGuild(subscription.guild_id))) {
+                deferred += 1;
+              } else {
+                await pollSubscription(subscription);
+              }
+              subscription = queue.shift();
+            }
+          };
+          const workers = Math.min(CONCURRENCY, Math.max(1, queue.length));
+          await Promise.all(Array.from({ length: workers }, () => worker()));
+          status.deferred = deferred;
+          if (deferred > 0) {
+            if (!ratePaused) {
+              ratePaused = true;
+              logger.warn(`Left ${deferred} of ${subscriptions.length} watches unchecked: GitHub's rate limit is nearly used up. They are tried again on the next check.`);
+            }
+          } else if (ratePaused) {
+            ratePaused = false;
+            logger.info("GitHub's rate limit recovered; every watch is being checked again.");
           }
           store.pruneAnnouncements?.(Date.now() - EDIT_WINDOW_MS);
           store.pruneEvents?.(Date.now() - EVENT_RETENTION_MS);
@@ -309,6 +362,9 @@ function createPoller({
   }
 
   async function stop() {
+    stopped = true;
+    for (const slot of coalesce.values()) clearTimeout(slot.timer);
+    coalesce.clear();
     if (currentPoll) {
       await currentPoll;
     }
@@ -355,7 +411,75 @@ function createPoller({
     return { target: channel, isDm: false };
   }
 
+  /**
+   * One check of a watch at a time. A webhook and the regular poll can both
+   * notice the same release; the second one re-reads the checkpoint, so it
+   * isn't announced twice.
+   */
   async function pollSubscription(subscription) {
+    const key = subscription.id ?? `${subscription.guild_id}:${subscription.repository}:${subscription.watch}`;
+    const previous = locks.get(key) ?? Promise.resolve();
+    let release;
+    const gate = new Promise((done) => { release = done; });
+    const tail = previous.catch(() => {}).then(() => gate);
+    locks.set(key, tail);
+    await previous.catch(() => {});
+    try {
+      const fresh = subscription.id != null && typeof store.getSubscriptionById === "function"
+        ? store.getSubscriptionById(subscription.id)
+        : subscription;
+      if (fresh) await runSubscription(fresh);
+    } finally {
+      release();
+      if (locks.get(key) === tail) locks.delete(key);
+    }
+  }
+
+  function subscriptionsFor(repository, watchTypes) {
+    const wanted = new Set(watchTypes);
+    const rows = typeof store.listByRepository === "function"
+      ? store.listByRepository(repository)
+      : store.listAllSubscriptions().filter((row) => row.repository.toLowerCase() === String(repository).toLowerCase());
+    return rows.filter((row) => wanted.has(row.watch ?? "releases"));
+  }
+
+  /** Wake the watches a webhook named. Bursts for one watch become one check. */
+  function notify(repository, watchTypes) {
+    status.webhookDeliveries += 1;
+    status.lastWebhookAt = Date.now();
+    if (stopped) return Promise.resolve();
+    return Promise.all(subscriptionsFor(repository, watchTypes).map((subscription) => enqueue(subscription))).then(() => {});
+  }
+
+  function enqueue(subscription) {
+    const key = subscription.id;
+    const existing = coalesce.get(key);
+    if (existing) return existing.promise;
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    const slot = { promise, timer: null };
+    coalesce.set(key, slot);
+    const fire = () => {
+      if (coalesce.get(key) === slot) coalesce.delete(key);
+      if (stopped) {
+        resolve();
+        return;
+      }
+      pollSubscription(subscription).then(resolve, (error) => {
+        logger.error(`Couldn't check a watch after a webhook: ${error.message}`);
+        resolve();
+      });
+    };
+    if (coalesceMs <= 0) {
+      fire();
+    } else {
+      slot.timer = setTimeout(fire, coalesceMs);
+      slot.timer.unref?.();
+    }
+    return promise;
+  }
+
+  async function runSubscription(subscription) {
     const { guild_id: guildId, repository } = subscription;
     logger.trace?.(`Checking ${repository} (${subscription.watch}) for server ${serverName(guildId)}`);
     if (!subscription.dm && !subscription.channel_id && !store.getChannel(guildId)) {
@@ -717,7 +841,7 @@ function createPoller({
     }
   }
 
-  return { poll, stop, status: () => ({ ...status }) };
+  return { poll, stop, notify, status: () => ({ ...status }) };
 }
 
 module.exports = {

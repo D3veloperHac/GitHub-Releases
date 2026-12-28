@@ -424,7 +424,7 @@ test("a repository watched by several servers is checked on GitHub only once per
   const poller = createPoller({ canUsePrivateRepositories: () => true, client, store, github, logger: quiet });
 
   await poller.poll();
-  assert.deepEqual(calls, [["commits", "o/c", "main"], ["releases", "o/r", 1]]);
+  assert.deepEqual(calls.map((call) => call.join(" ")).sort(), ["commits o/c main", "releases o/r 1"]);
   assert.equal(sentTo.length, 6); // every server still gets both announcements
 
   await poller.poll(); // the next check asks GitHub again
@@ -577,7 +577,10 @@ test("a repository can watch releases and deployments at the same time", async (
   });
   await poller.poll();
   await poller.poll();
-  assert.deepEqual(channel.sent.map((message) => messageText(message).match(/^## \[(.+?)\]/m)[1]), ["o/r v6", "Deployed to github-pages"]);
+  assert.deepEqual(
+    channel.sent.map((message) => messageText(message).match(/^## \[(.+?)\]/m)[1]).sort(),
+    ["Deployed to github-pages", "o/r v6"],
+  );
 });
 
 test("/repo add can add several watches from the menu", async () => {

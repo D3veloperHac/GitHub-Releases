@@ -170,6 +170,9 @@ async function main() {
         ? `Private repositories: allowed in ${config.privateRepositoryServers.length} server(s) (PRIVATE_REPO_SERVERS); other servers can only watch public ones.`
         : "Private repositories: off (only public repositories can be watched). Set PRIVATE_REPO_SERVERS to allow them in your own servers.");
     }
+    if (config.githubWebhookSecret && config.githubWebhookSecret.length < 16) {
+      console.warn("GITHUB_WEBHOOK_SECRET is short. Use at least 16 random characters.");
+    }
     if (config.dashboardPassword && config.dashboardPassword.length < 16) {
       console.warn("DASHBOARD_PASSWORD is short. Use at least 16 random characters.");
     }
@@ -226,7 +229,15 @@ async function main() {
     }
 
     const panelEnabled = Boolean(config.discordClientSecret && config.githubApp.publicUrl);
-    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp || panelEnabled) && !webServer) {
+    poller = createPoller({
+      client,
+      store,
+      github,
+      canUsePrivateRepositories,
+      githubFor,
+      webhooks: Boolean(config.githubWebhookSecret),
+    });
+    if ((config.voteWebhookSecret || config.dashboardPassword || config.publicPage || githubApp || panelEnabled || config.githubWebhookSecret) && !webServer) {
       const connectGitHub = async (query, target) => {
         if (query.get("setup_action") === "request") {
           return { ok: false, message: "An organization owner has to approve the installation first. Once they have, run /github connect again." };
@@ -341,6 +352,7 @@ async function main() {
             sourceUrl: SOURCE_URL,
             publicUrl: config.githubApp.publicUrl,
             dashboardUrl: panel ? "/dashboard" : null,
+            webhooks: Boolean(config.githubWebhookSecret),
           };
         },
       }) : null;
@@ -366,6 +378,10 @@ async function main() {
         } : null,
         port: config.webPort,
         voteSecret: config.voteWebhookSecret,
+        githubWebhook: config.githubWebhookSecret ? {
+          secret: config.githubWebhookSecret,
+          onDelivery: ({ repository, watches }) => poller.notify(repository, watches),
+        } : null,
         onVote: async (vote) => {
           console.info(`Vote from ${vote.username ?? vote.id} on discordbotlist.com.`);
           if (!config.voteChannelId) return;
@@ -378,7 +394,6 @@ async function main() {
       });
     }
 
-    poller = createPoller({ client, store, github, canUsePrivateRepositories, githubFor });
     updatePresence();
     void poller.poll();
     pollTimer = setInterval(() => void poller.poll().then(updatePresence), config.pollIntervalSeconds * 1000);

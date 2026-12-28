@@ -1,6 +1,8 @@
 # GitHub Releases
 
-A Discord bot that watches GitHub repositories and posts new releases as clean embeds in a channel you choose. Repository subscriptions and release checkpoints are stored in SQLite so normal polling and restarts do not repeat announcements.
+[![Tests](https://github.com/D3veloperHac/GitHub-Releases/actions/workflows/test.yml/badge.svg)](https://github.com/D3veloperHac/GitHub-Releases/actions/workflows/test.yml)
+
+A Discord bot that watches GitHub repositories and posts new releases as clean embeds in a channel you choose. Repository subscriptions and release checkpoints are stored in SQLite so restarts, polling, and webhooks do not repeat announcements.
 
 ## Features
 
@@ -18,7 +20,8 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 - Existing latest releases are recorded when a repository is added, so setup does not announce old releases.
 - Uses a persistent SQLite database, disables unsolicited Discord mentions in release notes, and reports repository/API errors without stopping checks for other repositories.
 - Supports public and token-accessible private repositories.
-- Each repository is checked on GitHub once per check, however many servers watch it.
+- Each repository is checked on GitHub once per check, however many servers watch it. Different repositories are checked a few at a time, and a check stops short of using up GitHub's rate limit.
+- With a webhook (optional, see below), a change is checked within seconds. The regular check still runs, so a missed notification is caught on the next poll.
 - When the bot is removed from a server (including while it was offline), that server's settings and repositories are deleted.
 
 ## Requirements
@@ -30,7 +33,7 @@ A Discord bot that watches GitHub repositories and posts new releases as clean e
 ## Configure and run
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application and bot. Copy the bot token and application ID. Invite the bot with the `bot` and `applications.commands` scopes and the permissions listed above.
-2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (the public website, see below; on by default when the host gives a port, set to `false` to turn off), `DISCORD_CLIENT_SECRET` (the dashboard for server managers at `/dashboard`, see below), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
+2. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Optionally set `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET` (instant delivery, see below), `PRIVATE_REPO_SERVERS` (comma-separated server IDs allowed to watch private repositories the token can see; all other servers can only watch public ones), `DISCORD_GUILD_ID`, `SUPPORT_SERVER_URL` (a Discord invite link, shown as a "Join support server" button in `/help`), `DISCORDBOTLIST_TOKEN` (shows the command list and server count on discordbotlist.com), `PUBLIC_PAGE` (the public website, see below; on by default when the host gives a port, set to `false` to turn off), `DISCORD_CLIENT_SECRET` (the dashboard for server managers at `/dashboard`, see below), `DASHBOARD_PASSWORD` (the admin dashboard at `/admin`, see below), `DISCORDBOTLIST_WEBHOOK_SECRET` and `VOTE_CHANNEL_ID` (thank discordbotlist.com voters at `/votes/discordbotlist`; the web server uses `WEB_PORT`, else `SERVER_PORT`, else 3000), `POLL_INTERVAL_SECONDS`, and `DATABASE_PATH`.
 3. Install dependencies and start:
 
    ```sh
@@ -141,6 +144,23 @@ Servers can connect their own GitHub so they can watch their private repositorie
 2. Generate a private key and a client secret, then set `GITHUB_APP_ID`, `GITHUB_APP_SLUG` (the app's URL name), `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` (the `.pem` contents, with newlines as `\n`, or base64) or `GITHUB_APP_PRIVATE_KEY_PATH`, and `PUBLIC_URL` (the address of the bot's web server).
 3. In Discord, run `/github connect`, install the app, and sign in when GitHub asks. Signing in proves that you can access that installation, so nobody can connect someone else's.
 
+## Instant delivery (optional)
+
+Polling is the backup: every repository is still checked on `POLL_INTERVAL_SECONDS` (five minutes by default). To post within seconds, set `GITHUB_WEBHOOK_SECRET` to at least 16 random characters and give GitHub this address:
+
+`PUBLIC_URL/github/webhook`
+
+Use content type **application/json**, the same secret, and these events: **Releases**, **Deployments**, **Deployment statuses**, **Branch or tag creation**, **Pushes**, **Issues**, **Pull requests**, and **Stars**.
+
+Either place works:
+
+- **GitHub App** (recommended if you already use `/github connect`): the app's webhook settings. One webhook covers every installation.
+- **One repository**: its own webhook. Only watches that already exist are checked. A delivery cannot add a repository, and private repositories still follow the rules above.
+
+GitHub signs every delivery (`X-Hub-Signature-256`). A wrong secret is rejected. The body is not stored. A burst of events for the same watch becomes one check, and that check uses the same filters, digests, and checkpoints as polling, so nothing is announced twice. `/status` says when webhooks are on.
+
+Several repositories are checked at once. If fewer than 50 GitHub requests are left in the current hour, the rest of that check waits for the next one instead of running into the limit.
+
 ## Docker
 
 Build and run with a persistent data volume so subscriptions and checkpoints survive container replacement:
@@ -154,7 +174,7 @@ docker run -d --name github-releases \
   github-releases
 ```
 
-Run a single bot instance against a given database. The bot polls every five minutes by default (minimum one minute), checks repositories independently, and advances each release checkpoint only after the announcement is sent.
+Run a single bot instance against a given database. The image includes the Terms and Privacy pages. The bot polls every five minutes by default (minimum one minute), checks several repositories at a time, and accepts GitHub webhooks when `GITHUB_WEBHOOK_SECRET` is set. It advances each checkpoint only after that item has been handled, so a restart does not repeat announcements.
 
 ## Legal
 

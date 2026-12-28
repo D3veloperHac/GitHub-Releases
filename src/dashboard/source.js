@@ -258,6 +258,13 @@ function createDashboardSource({
             detail: config.githubToken ? "Set: 5,000 requests an hour" : "Not set: 60 requests an hour, shared with the host's IP",
           },
           {
+            label: "Instant delivery (GITHUB_WEBHOOK_SECRET)",
+            state: config.githubWebhookSecret ? "ok" : "off",
+            detail: config.githubWebhookSecret
+              ? `GitHub can POST to ${config.githubApp?.publicUrl ? `${config.githubApp.publicUrl}/github/webhook` : "/github/webhook"}`
+              : "Off: watches are checked on the poll interval only",
+          },
+          {
             label: "Per-server GitHub (GitHub App)",
             state: appConfigured ? "ok" : "off",
             detail: appConfigured ? "Servers can use /github connect" : "Not set up. /github connect is unavailable",

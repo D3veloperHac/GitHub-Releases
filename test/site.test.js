@@ -145,6 +145,13 @@ test("after connecting GitHub from the dashboard, the page links back to it", as
   assert.doesNotMatch(html, /close this tab/);
 });
 
+test("the home page says posts are instant when webhooks are on", async (t) => {
+  const { url } = await start(t, { data: { webhooks: true } });
+  const html = await (await fetch(url + "/")).text();
+  assert.match(html, /Usually within a few seconds/);
+  assert.match(html, /every 5 minutes catches anything a notification misses/);
+});
+
 test("markdown keeps only safe links and escapes everything", () => {
   const { html, title, headings } = renderMarkdown("# Title\n\n## One\n\n[ok](https://example.com) [bad](javascript:alert) [doc](PRIVACY.md) <b>x</b> `<i>` **bold** _it_ snake_case_name\n\n| A | B |\n| --- | --- |\n| 1 | <2> |\n\n- item\n  continued", { links: { "PRIVACY.md": "/privacy" } });
   assert.equal(title, "Title");

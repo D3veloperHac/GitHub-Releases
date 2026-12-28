@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 19, 2026_
+_Last updated: December 28, 2026_
 
 This Privacy Policy explains what information the **GitHub Releases** Discord bot (“the bot”) collects, how it is used, and how you can have it deleted. The bot is operated by the owner of the [D3veloperHac/github-releases](https://github.com/D3veloperHac/github-releases) repository (“we”, “us”).
 
@@ -35,6 +35,7 @@ If you sign in to the dashboard (`/dashboard` on the bot's website) with Discord
 ## What we don't store
 
 - We do **not** store message content, usernames, or member lists, and no user IDs other than those listed above. Dashboard sign-ins are only kept in memory (see above).
+- We do **not** store GitHub webhook deliveries. When instant delivery is turned on, GitHub sends a short notice that a watched repository changed. The bot uses it to check that repository and then discards the notice.
 - We do **not** store GitHub passwords or tokens. The GitHub sign-in during `/github connect` is only used once, to check you can access the installation, and is then revoked.
 - We do **not** read messages. The bot only receives slash commands and button clicks you send to it, and does not request the Message Content, Server Members, or Presence intents.
 - We do **not** sell, rent, or share data for advertising.
@@ -45,7 +46,7 @@ Stored data is used only to run the bot's features: checking the configured GitH
 
 ## Third parties
 
-- **GitHub:** the bot requests public information about the configured repositories (releases, tags, and commits) from the GitHub API. No Discord data is sent to GitHub.
+- **GitHub:** the bot requests public information about the configured repositories (releases, tags, commits, and the other watched events) from the GitHub API. When instant delivery is on, GitHub also sends a notice that a watched repository changed; that notice is not stored. No Discord data is sent to GitHub.
 - **Discord:** the bot runs on Discord, and Discord's own [Privacy Policy](https://discord.com/privacy) applies to your use of Discord.
 - **Hosting:** the bot and its database run on a hosting provider (currently Bot-Hosting.net), which stores the data listed above on our behalf.
 

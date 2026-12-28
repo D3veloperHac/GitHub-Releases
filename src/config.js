@@ -95,6 +95,8 @@ module.exports = {
   // Show "Watching N repos" as the bot's status. Off unless set to true.
   showStatus: process.env.SHOW_STATUS?.trim().toLowerCase() === "true",
   githubToken: process.env.GITHUB_TOKEN?.trim() || null,
+  // Shared secret for POST /github/webhook (GitHub's X-Hub-Signature-256).
+  githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET?.trim() || null,
   pollIntervalSeconds: positiveInteger("POLL_INTERVAL_SECONDS", 300, 60, 86400),
   supportServerUrl: optionalDiscordInvite("SUPPORT_SERVER_URL"),
   discordBotListToken: process.env.DISCORDBOTLIST_TOKEN?.trim() || null,

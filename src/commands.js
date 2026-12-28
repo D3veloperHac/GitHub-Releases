@@ -1496,6 +1496,7 @@ function createCommandHandler({
     const subscriptions = store.listSubscriptions(interaction.guildId);
     const header = [
       `**Checks:** every ${Math.round(pollIntervalSeconds / 60) || 1} min`
+        + (status.webhooks ? " · webhooks on, so posts usually arrive within seconds" : "")
         + (status.lastPollFinishedAt ? ` · last finished ${relativeTime(status.lastPollFinishedAt)}` : " · no check has finished yet")
         + (status.lastPollStartedAt ? ` · next ${relativeTime(status.lastPollStartedAt + pollIntervalSeconds * 1000)}` : ""),
       store.getGuildGitHub?.(interaction.guildId)

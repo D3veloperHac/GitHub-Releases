@@ -324,6 +324,12 @@ function createStore(db) {
         SELECT * FROM subscriptions ORDER BY guild_id, repository COLLATE NOCASE, ${WATCH_ORDER}
       `).all().map(rowToSubscription);
     },
+    /** Every server's watches of one repository (the name match ignores case). */
+    listByRepository(repository) {
+      return db.prepare(`
+        SELECT * FROM subscriptions WHERE repository = ? ORDER BY guild_id, ${WATCH_ORDER}
+      `).all(repository).map(rowToSubscription);
+    },
     /** Deletes everything stored for a server. Returns the number of watches removed. */
     removeGuild(guildId) {
       return db.transaction(() => {
