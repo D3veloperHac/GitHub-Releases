@@ -84,9 +84,9 @@ function preview(form) {
     text.textContent = title.value.trim().replace(/\{(repo|version|name)\}/g, (_, key) => example[key]) || text.dataset.usual;
   }
   const hex = /^#?([0-9a-f]{6})$/i.exec(color.value.trim())?.[1];
-  const swatch = color.previousElementSibling;
-  swatch.classList.toggle("empty", !hex);
-  swatch.style.background = hex ? `#${hex}` : "";
+  const wrap = color.closest(".color-input");
+  if (hex) wrap?.style.setProperty("--swatch", `#${hex}`);
+  else wrap?.style.removeProperty("--swatch");
   if (hex && box.dataset.kind !== "stars") box.style.setProperty("--color", `#${hex}`);
   else box.removeAttribute("style");
   box.querySelector("figcaption").textContent = digest?.value ? `Sent as one ${digest.value} summary.` : "Example post with your settings.";

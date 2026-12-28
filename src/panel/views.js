@@ -5,7 +5,7 @@ const { icon, avatar, footer, discordPost, foldingNotes, ASSET_VERSION: SITE_VER
 const { POSTS, REPO } = require("../site/posts");
 const { WATCH_TYPES, WATCH_LABELS, WATCH_DESCRIPTIONS } = require("../commands");
 
-const ASSET_VERSION = "7";
+const ASSET_VERSION = "8";
 
 const KIND_NAMES = {
   releases: "Releases",
@@ -453,7 +453,7 @@ function watchPage(data, ctx, now = Date.now()) {
   const look = [];
   if (applies.digest) look.push(select("digest", "Digest", [["", "Off: post each one"], ["daily", "Daily summary"], ["weekly", "Weekly summary"]], sub.digest ?? "", "One summary post a day or week instead of a post for each item."));
   if (applies.notes) look.push(select("notes", sub.watch === "releases" ? "Release notes" : "Description", [["full", "Full"], ["short", "Short (first lines)"], ["hidden", "Hidden"]], sub.notes && sub.notes !== "full" ? sub.notes : "full"));
-  look.push(`<label class="field"><span class="label">Accent colour</span><span class="color-input">${described.color ? `<i class="swatch" style="background:${esc(described.color)}"></i>` : '<i class="swatch empty"></i>'}<input name="color" value="${esc(described.color ?? "")}" placeholder="Default" maxlength="7" autocomplete="off" spellcheck="false" pattern="#?[0-9A-Fa-f]{6}"></span><small class="hint">A hex colour such as <code>#5865F2</code>. Empty for the default.</small></label>`);
+  look.push(`<label class="field"><span class="label">Accent colour</span><span class="color-input"${described.color ? ` style="--swatch:${esc(described.color)}"` : ""}><input name="color" value="${esc(described.color ?? "")}" placeholder="Default" maxlength="7" autocomplete="off" spellcheck="false" pattern="#?[0-9A-Fa-f]{6}"></span><small class="hint">A hex colour such as <code>#5865F2</code>. Empty for the default.</small></label>`);
   if (applies.title) look.push(`<label class="field wide"><span class="label">Title</span><input name="title" value="${esc(sub.title ?? "")}" placeholder="The release's own title" maxlength="150" autocomplete="off"><small class="hint">Use <code>{repo}</code>, <code>{version}</code> and <code>{name}</code>, for example <code>{name} is out!</code></small></label>`);
 
   const siblings = data.siblings.length > 1
