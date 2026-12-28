@@ -13,9 +13,9 @@ const {
   SETTING_WATCHES,
   WATCH_NAMES,
   WATCH_TYPES,
-} = require("../commands");
-const { createBaseline } = require("../poller");
-const { serverLabel } = require("../serverLabel");
+} = require("../bot/commands");
+const { createBaseline } = require("../bot/poller");
+const { serverLabel } = require("../bot/serverLabel");
 
 class PanelError extends Error {
   constructor(message, status = 400) {

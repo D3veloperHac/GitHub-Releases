@@ -29,7 +29,6 @@
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-  // Relative times ("3 min ago") stay current.
   function refreshTimes() {
     for (const element of $$("time[data-time]")) {
       element.textContent = ago(Number(element.dataset.time));
@@ -37,21 +36,18 @@
   }
   setInterval(refreshTimes, 30_000);
 
-  // Mobile menu
   const toggle = $("[data-nav-toggle]");
   toggle?.addEventListener("click", () => {
     const open = $("#sidebar").classList.toggle("open");
     toggle.setAttribute("aria-expanded", String(open));
   });
 
-  // Confirm dangerous actions
   for (const form of $$("form[data-confirm]")) {
     form.addEventListener("submit", (event) => {
       if (!window.confirm(form.dataset.confirm)) event.preventDefault();
     });
   }
 
-  // Clickable table rows
   for (const row of $$("tr[data-href]")) {
     row.addEventListener("click", (event) => {
       if (event.target.closest("a, button, form, input")) return;
@@ -59,7 +55,6 @@
     });
   }
 
-  // Search and filter chips for tables
   function applyFilters(tableId) {
     const table = document.getElementById(tableId);
     if (!table) return;
@@ -90,7 +85,6 @@
     applyFilters(group.dataset.target);
   }
 
-  // Live numbers (servers, failing watches, last check, ...)
   async function refreshSummary() {
     try {
       const response = await fetch("/admin/api/summary", { headers: { Accept: "application/json" } });
@@ -122,11 +116,9 @@
     setInterval(refreshSummary, 15_000);
   }
 
-  // Pages that refresh on their own while something is running.
   const reload = $("[data-reload]");
   if (reload) setTimeout(() => window.location.reload(), Number(reload.dataset.reload) * 1000);
 
-  // Live log
   const logview = $("[data-logview]");
   if (logview) {
     let lastId = 0;
@@ -214,7 +206,6 @@
     });
   }
 
-  // Update composer: live Discord-style preview
   const composer = $("#composer");
   if (composer) {
     const output = $("[data-preview-content]");

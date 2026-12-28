@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Routes } = require("discord.js");
-const { syncCommands, commandsMatch } = require("../src/commandSync");
-const { commands } = require("../src/commands");
+const { syncCommands, commandsMatch } = require("../src/bot/commandSync");
+const { commands } = require("../src/bot/commands");
 
 const quiet = { info() {}, error() {} };
 let nextId = 1;
@@ -110,7 +110,7 @@ test("one server that can't be checked doesn't stop the rest", async () => {
 });
 
 test("owner commands go only to the owner's server, and stay there on restart", async () => {
-  const { ownerCommands } = require("../src/commands");
+  const { ownerCommands } = require("../src/bot/commands");
   const rest = fakeRest({ [global]: wanted.map(asDiscordReturns) });
   const ids = await syncCommands({
     rest, clientId: "app", guildIds: ["1", "9"], commands, ownerGuildId: "9", ownerCommands, log: quiet,

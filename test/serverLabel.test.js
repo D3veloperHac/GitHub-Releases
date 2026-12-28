@@ -1,9 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ChannelType } = require("discord.js");
-const { serverLabel } = require("../src/serverLabel");
-const { openDatabase, createStore } = require("../src/database");
-const { createPoller } = require("../src/poller");
+const { serverLabel } = require("../src/bot/serverLabel");
+const { openDatabase, createStore } = require("../src/db");
+const { createPoller } = require("../src/bot/poller");
 
 test("server labels show the name and id, and can't fake log lines", () => {
   assert.equal(serverLabel("Automata Devs", "156"), "Automata Devs (156)");
@@ -30,7 +30,7 @@ test("poller logs use the server's name", async () => {
 
 test("log lines get a timestamp, and errors don't name the repository", () => {
   const { addTimestamps, timestamp } = require("../src/logging");
-  const { hideRepository } = require("../src/poller");
+  const { hideRepository } = require("../src/bot/poller");
   assert.match(timestamp(new Date(2026, 11, 19, 14, 2, 9)), /^2026-12-19 14:02:09$/);
   const lines = [];
   const fake = { log: (...a) => lines.push(a.join(" ")), info: (...a) => lines.push(a.join(" ")), warn() {}, error() {} };

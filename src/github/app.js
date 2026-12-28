@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { createGitHubClient } = require("./github");
+const { createGitHubClient } = require("./client");
 
 const API_ROOT = "https://api.github.com";
 const STATE_TTL_MS = 15 * 60 * 1000;

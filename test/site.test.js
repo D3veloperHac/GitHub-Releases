@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startWebServer } = require("../src/webServer");
+const { startWebServer } = require("../src/http");
 const { createSite } = require("../src/site");
 const { renderMarkdown } = require("../src/site/markdown");
 

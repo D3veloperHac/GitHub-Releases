@@ -1,5 +1,5 @@
 // Example Discord posts for the home page. They follow the layouts in
-// src/format.js, for a made-up repository.
+// src/bot/format.js, for a made-up repository.
 const REPO = "acme/launchpad";
 
 const commits = (lines) => lines.map(([sha, text, author]) => `<div><code>${sha}</code> ${text} <span class="dc-by">by ${author}</span></div>`).join("");

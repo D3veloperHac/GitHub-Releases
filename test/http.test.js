@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startWebServer, VOTE_PATH } = require("../src/webServer");
+const { startWebServer, VOTE_PATH } = require("../src/http");
 
 const quiet = { info() {}, error() {} };
 

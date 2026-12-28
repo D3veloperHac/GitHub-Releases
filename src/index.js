@@ -11,30 +11,30 @@ const {
   REST,
 } = require("discord.js");
 const config = require("./config");
-const { openDatabase, createStore } = require("./database");
-const { createGitHubClient } = require("./github");
-const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, ownerCommands, createCommandHandler, createRepositoryGuard, inviteUrl } = require("./commands");
-const { createBroadcaster, normalizeBroadcast } = require("./broadcast");
-const { sendWelcome } = require("./welcome");
-const { serverLabel } = require("./serverLabel");
+const { openDatabase, createStore } = require("./db");
+const { createGitHubClient } = require("./github/client");
+const { BOT_SUMMARY, COMMAND_HELP, buildWelcomeMessage, commands, ownerCommands, createCommandHandler, createRepositoryGuard, inviteUrl } = require("./bot/commands");
+const { createBroadcaster, normalizeBroadcast } = require("./bot/broadcast");
+const { sendWelcome } = require("./bot/welcome");
+const { serverLabel } = require("./bot/serverLabel");
 
 /** Different repositories watched across all servers (names are case-insensitive). */
 function countRepositories(subscriptions) {
   return new Set(subscriptions.map((subscription) => subscription.repository.toLowerCase())).size;
 }
-const { createPoller } = require("./poller");
+const { createPoller } = require("./bot/poller");
 
 const SOURCE_URL = "https://github.com/D3veloperHac/github-releases";
-const { syncCommands } = require("./commandSync");
-const { createBotListClient } = require("./botList");
-const { startWebServer } = require("./webServer");
-const { createGitHubApp } = require("./githubApp");
-const { createDashboard } = require("./dashboard");
-const { createDashboardSource } = require("./dashboard/source");
+const { syncCommands } = require("./bot/commandSync");
+const { createBotListClient } = require("./bot/botList");
+const { startWebServer } = require("./http");
+const { createGitHubApp } = require("./github/app");
+const { createDashboard } = require("./admin");
+const { createDashboardSource } = require("./admin/source");
 const { createSite } = require("./site");
-const { createPanel } = require("./panel");
-const { createPanelService } = require("./panel/service");
-const { createDiscordOAuth } = require("./panel/oauth");
+const { createPanel } = require("./dashboard");
+const { createPanelService } = require("./dashboard/service");
+const { createDiscordOAuth } = require("./dashboard/oauth");
 
 async function main() {
   const db = openDatabase(config.databasePath);

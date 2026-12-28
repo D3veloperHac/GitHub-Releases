@@ -1,11 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ChannelType, PermissionFlagsBits } = require("discord.js");
-const { openDatabase, createStore } = require("../src/database");
-const { commands, createCommandHandler, buildWelcomeMessage } = require("../src/commands");
-const { createPoller } = require("../src/poller");
-const { sendWelcome, pickWelcomeChannel } = require("../src/welcome");
-const { messageText } = require("../src/format");
+const { openDatabase, createStore } = require("../src/db");
+const { commands, createCommandHandler, buildWelcomeMessage } = require("../src/bot/commands");
+const { createPoller } = require("../src/bot/poller");
+const { sendWelcome, pickWelcomeChannel } = require("../src/bot/welcome");
+const { messageText } = require("../src/bot/format");
 
 const quiet = { info() {}, error() {}, warn() {} };
 const perms = (...flags) => ({ has: (wanted) => [wanted].flat().every((flag) => flags.includes(flag)) });

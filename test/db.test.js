@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { openDatabase, createStore } = require("../src/database");
+const { openDatabase, createStore } = require("../src/db");
 
 test("repositories can be added before a channel is configured and duplicates are ignored", () => {
   const db = openDatabase(":memory:");

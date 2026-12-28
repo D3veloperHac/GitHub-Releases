@@ -2,7 +2,7 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const { serveAsset } = require("./site");
 const { messagePage } = require("./site/views");
-const { handleGitHubWebhook, WEBHOOK_PATH } = require("./webhook");
+const { handleGitHubWebhook, WEBHOOK_PATH } = require("./github/webhook");
 
 const VOTE_PATH = "/votes/discordbotlist";
 const BASE_HEADERS = {
@@ -20,8 +20,8 @@ function sameSecret(given, expected) {
 /**
  * The bot's small web server, on one port (hosts like Bot-Hosting.net give one):
  *  - /, /status, /terms, /privacy  the public site (src/site), unless turned off
- *  - /dashboard           the dashboard for server managers (src/panel), when Discord sign-in is set up
- *  - /admin               the admin dashboard (src/dashboard), when a password is set
+ *  - /dashboard           the dashboard for server managers (src/dashboard)
+ *  - /admin               the admin dashboard (src/admin), when a password is set
  *  - /github/setup        where GitHub sends people after /github connect
  *  - POST /github/webhook     GitHub telling the bot a watched repository changed
  *  - POST /votes/discordbotlist  discordbotlist.com vote webhooks

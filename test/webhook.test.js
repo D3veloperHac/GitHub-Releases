@@ -2,10 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { ChannelType } = require("discord.js");
-const { openDatabase, createStore } = require("../src/database");
-const { createPoller } = require("../src/poller");
-const { startWebServer, WEBHOOK_PATH } = require("../src/webServer");
-const { watchesFor } = require("../src/webhook");
+const { openDatabase, createStore } = require("../src/db");
+const { createPoller } = require("../src/bot/poller");
+const { startWebServer, WEBHOOK_PATH } = require("../src/http");
+const { watchesFor } = require("../src/github/webhook");
 
 const quiet = { info() {}, warn() {}, error() {} };
 

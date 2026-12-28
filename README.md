@@ -4,6 +4,17 @@
 
 A Discord bot that watches GitHub repositories and posts new releases as clean embeds in a channel you choose. Repository subscriptions and release checkpoints are stored in SQLite so restarts, polling, and webhooks do not repeat announcements.
 
+## Where the code lives
+
+- `src/index.js` starts the bot.
+- `src/bot/` slash commands (`commands.js` defines them, `handler.js` runs them), polling, announcement text, broadcasts and the welcome message.
+- `src/github/` the GitHub API client, the GitHub App, and incoming webhooks.
+- `src/db.js` is the SQLite store.
+- `src/http.js` is the one web server.
+- `src/site/` is the public website.
+- `src/dashboard/` is the dashboard for server managers, at `/dashboard`.
+- `src/admin/` is the owner's dashboard, at `/admin`.
+
 ## Features
 
 - `/repo add`, `/repo remove`, `/repo settings`, `/repo pause`, `/repo resume`, and `/repo list` manage subscriptions for the current server, with autocomplete for monitored repositories.

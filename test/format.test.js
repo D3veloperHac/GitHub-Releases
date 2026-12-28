@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { IS_COMPONENTS_V2, MAX_TEXT_LENGTH, createReleaseMessage, messageText } = require("../src/format");
-const { formatRepositoryPages, normalizeRepository } = require("../src/commands");
-const { createPoller } = require("../src/poller");
+const { IS_COMPONENTS_V2, MAX_TEXT_LENGTH, createReleaseMessage, messageText } = require("../src/bot/format");
+const { formatRepositoryPages, normalizeRepository } = require("../src/bot/commands");
+const { createPoller } = require("../src/bot/poller");
 
 function container(message) {
   return message.components.find((component) => component.type === 17);
@@ -108,8 +108,8 @@ test("polling advances checkpoints after successful sends and does not repeat re
 });
 
 test("deployment announcements list the changes since the previous deployment", async () => {
-  const { getDeploymentChanges } = require("../src/poller");
-  const { createDeploymentMessage, messageText } = require("../src/format");
+  const { getDeploymentChanges } = require("../src/bot/poller");
+  const { createDeploymentMessage, messageText } = require("../src/bot/format");
   const commit = (sha, message) => ({ sha, html_url: `https://github.com/o/r/commit/${sha}`, commit: { message }, author: { login: "dev" } });
   const deployments = [
     { id: 3, sha: "c".repeat(40), environment: "github-pages" },

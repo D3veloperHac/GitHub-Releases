@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createGitHubClient } = require("../src/github");
+const { createGitHubClient } = require("../src/github/client");
 
 test("release polling returns new releases in publication order from the checkpoint", async () => {
   const originalFetch = global.fetch;

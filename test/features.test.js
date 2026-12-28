@@ -1,9 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ChannelType } = require("discord.js");
-const { openDatabase, createStore } = require("../src/database");
-const { createPoller } = require("../src/poller");
-const { createReleaseMessage, createTagMessage, createCommitsMessage, messageText } = require("../src/format");
+const { openDatabase, createStore } = require("../src/db");
+const { createPoller } = require("../src/bot/poller");
+const { createReleaseMessage, createTagMessage, createCommitsMessage, messageText } = require("../src/bot/format");
 
 /** Every button in a message, wherever it is nested. */
 function buttonsOf(message) {
@@ -30,7 +30,7 @@ function headingOf(message) {
   const match = messageText(message).match(/^## \[(.+)\]\((.+)\)$/m);
   return match ? { title: match[1], url: match[2] } : null;
 }
-const { commands, createCommandHandler, normalizeBranch } = require("../src/commands");
+const { commands, createCommandHandler, normalizeBranch } = require("../src/bot/commands");
 
 const quiet = { info() {}, error() {} };
 
@@ -399,7 +399,7 @@ test("download buttons show the file size, installers first and checksums last",
 });
 
 test("/help uses the new layout with clickable commands and invite buttons", async () => {
-  const { buildHelpMessage, inviteUrl } = require("../src/commands");
+  const { buildHelpMessage, inviteUrl } = require("../src/bot/commands");
   const ids = { help: "1".repeat(19), repo: "2".repeat(19), channel: "3".repeat(19), announce: "4".repeat(19), status: "5".repeat(19) };
 
   const message = buildHelpMessage(ids, { clientId: "999", supportServerUrl: "https://discord.gg/abc123" });

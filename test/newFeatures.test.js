@@ -2,10 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const Database = require("better-sqlite3");
-const { openDatabase, createStore } = require("../src/database");
-const { createPoller, starMilestone, matchesGlob, hasLabel, isNoiseCommit } = require("../src/poller");
-const { createReleaseMessage, messageText } = require("../src/format");
-const { createAppJwt, signState, verifyState } = require("../src/githubApp");
+const { openDatabase, createStore } = require("../src/db");
+const { createPoller, starMilestone, matchesGlob, hasLabel, isNoiseCommit } = require("../src/bot/poller");
+const { createReleaseMessage, messageText } = require("../src/bot/format");
+const { createAppJwt, signState, verifyState } = require("../src/github/app");
 
 const quiet = { info() {}, warn() {}, error() {} };
 
@@ -234,7 +234,7 @@ test("LOG_LEVEL=all shows trace lines; other levels hide them", () => {
 });
 
 test("bot updates: checks, message styles, and who gets them", async () => {
-  const { normalizeBroadcast, buildBroadcastMessage, createBroadcaster } = require("../src/broadcast");
+  const { normalizeBroadcast, buildBroadcastMessage, createBroadcaster } = require("../src/bot/broadcast");
   assert.throws(() => normalizeBroadcast({ message: "  " }), /Write a message/);
   assert.throws(() => normalizeBroadcast({ message: "x", imageUrl: "http://x" }), /https/);
   assert.throws(() => normalizeBroadcast({ message: "x".repeat(3000) }), /Use an embed/);

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createBotListClient } = require("../src/botList");
-const { commands } = require("../src/commands");
+const { createBotListClient } = require("../src/bot/botList");
+const { commands } = require("../src/bot/commands");
 
 test("sends commands and server count to discordbotlist.com", async () => {
   const calls = [];
